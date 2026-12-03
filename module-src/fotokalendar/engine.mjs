@@ -218,11 +218,6 @@ export function suggestCrop(photo, ratio) {
   return best;
 }
 
-export function zoomFor(ratio, angle) {
-  const radians=Math.abs(angle)*Math.PI/180;
-  return Math.cos(radians)+Math.sin(radians)*Math.max(ratio,1/ratio);
-}
-
 const cropFormats = Object.freeze({portrait:[2,3], portrait45:[4,5], square:[1,1]});
 
 export function cropAspect(crop) {
@@ -243,17 +238,54 @@ function divisor(a,b) {
 
 export function geometry(photo, {aspect:[width,height], x, y, angle, magnification=1}) {
   const ratio=width/height;
-  const zoom=zoomFor(ratio,angle);
   const cropWidth=Math.min(photo.width,photo.height*ratio)/magnification;
   const cropHeight=cropWidth/ratio;
+  const radians=angle*Math.PI/180;
+  const cos=Math.abs(Math.cos(radians)),sin=Math.abs(Math.sin(radians));
+  // Project the four rotated frame corners onto the source axes before allowing a move.
+  const projectedWidth=cropWidth*cos+cropHeight*sin;
+  const projectedHeight=cropWidth*sin+cropHeight*cos;
+  const zoom=Math.max(1,projectedWidth/photo.width,projectedHeight/photo.height);
+  const spanX=Math.max(0,photo.width-projectedWidth/zoom);
+  const spanY=Math.max(0,photo.height-projectedHeight/zoom);
   const gcd=divisor(width,height);
   const unitWidth=width/gcd,unitHeight=height/gcd;
   const units=Math.floor(Math.min(cropWidth/zoom/unitWidth,cropHeight/zoom/unitHeight)+1e-8);
   const outWidth=units ? units*unitWidth : Math.max(1,Math.floor(cropWidth/zoom));
   const outHeight=units ? units*unitHeight : Math.max(1,Math.floor(cropHeight/zoom));
-  return {zoom,cropWidth,cropHeight,
-    left:(photo.width-cropWidth)*x/100,top:(photo.height-cropHeight)*y/100,
+  return {zoom,cropWidth,cropHeight,spanX,spanY,
+    left:(photo.width-cropWidth)/2+spanX*(x/100-.5),
+    top:(photo.height-cropHeight)/2+spanY*(y/100-.5),
     outWidth,outHeight};
+}
+
+export const neutralCurve=Object.freeze([25,50,75]);
+
+export function toneTable({brightness=0, contrast=0, curve=neutralCurve}={}) {
+  if(!brightness && !contrast && curve.every((value,i)=>value===neutralCurve[i]))return null;
+  const stops=[0,...curve,100];
+  const gain=2**(brightness/100),slope=2**(contrast/100);
+  return Uint8Array.from({length:256},(_,i)=>{
+    const value=Math.min(1,Math.max(0,(i/255*gain-.5)*slope+.5))*4;
+    const k=Math.min(3,Math.floor(value));
+    return Math.round((stops[k]+(stops[k+1]-stops[k])*(value-k))*2.55);
+  });
+}
+
+function applyTone(ctx,width,height,settings) {
+  const table=toneTable(settings);
+  if(!table)return;
+  // Process strips to avoid allocating a second full-resolution photo buffer.
+  for(let y=0;y<height;y+=256){
+    const scan=ctx.getImageData(0,y,width,Math.min(256,height-y));
+    const pixels=scan.data;
+    for(let i=0;i<pixels.length;i+=4){
+      pixels[i]=table[pixels[i]];
+      pixels[i+1]=table[pixels[i+1]];
+      pixels[i+2]=table[pixels[i+2]];
+    }
+    ctx.putImageData(scan,0,y);
+  }
 }
 
 export async function jpegCrop(photo, settings) {
@@ -268,6 +300,7 @@ export async function jpegCrop(photo, settings) {
   ctx.rotate(settings.angle*Math.PI/180);
   ctx.scale(zoom*outWidth/cropWidth,zoom*outHeight/cropHeight);
   ctx.drawImage(image,-left-cropWidth/2,-top-cropHeight/2);
+  applyTone(ctx,outWidth,outHeight,settings);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
     canvas.width=canvas.height=1;
     if(blob?.type==='image/jpeg')resolve(blob);

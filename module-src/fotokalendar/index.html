@@ -34,6 +34,25 @@
   .crop-controls{padding:9px 12px;gap:8px}
   .crop-toolbar,.crop-footer{padding-block:7px}
 }
+body:has(.crop-editor[open]){overflow:hidden}
+.crop-stage{position:relative;overflow:hidden;isolation:isolate;touch-action:none;user-select:none;cursor:grab}
+.crop-stage:active{cursor:grabbing}
+.crop-stage[data-mode=level],.crop-stage[data-mode=rotate]{cursor:crosshair}
+.crop-stage[data-mode=compare]{cursor:default}
+.crop-stage:focus-visible{outline:2px solid #d5efdc;outline-offset:-3px}
+.crop-stage .crop{width:min(calc(100cqw - 32px),calc((100cqh - 32px) * var(--ratio)));overflow:visible;background:none;cursor:inherit;pointer-events:none}
+.crop-border{position:absolute;inset:0;box-shadow:0 0 0 160vmax #101913ad,inset 0 0 0 2px #fff;pointer-events:none}
+.level-grid{position:absolute;inset:0;pointer-events:none;background:linear-gradient(transparent calc(50% - .7px),#ccffcf calc(50% - .7px),#ccffcf calc(50% + .7px),transparent calc(50% + .7px)),repeating-linear-gradient(transparent 0,transparent calc(25% - .6px),#ffffff75 calc(25% - .6px),#ffffff75 25%)}
+.level-line{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.level-line line{stroke:#fff4ab;stroke-width:2;stroke-dasharray:6 4}
+.level-line circle{fill:#fff4ab}
+.tone-section{border-top:1px solid var(--line);padding-top:10px}
+.tone-section summary{font-weight:700;color:var(--deep);cursor:pointer}
+.tone-plot{display:block;width:min(100%,185px);aspect-ratio:1;margin:7px auto;color:var(--green);background:#f4f6f1;border:1px solid var(--line);border-radius:8px;touch-action:none}
+.tone-plot .plot-grid{stroke:#a8b7ab;stroke-width:.4;fill:none}
+.tone-plot .curve-baseline{stroke:#829587;stroke-width:.55;stroke-dasharray:2 2}
+.tone-plot .curve-current{stroke:currentColor;stroke-width:1.6;fill:none}
+.tone-plot circle{fill:white;stroke:currentColor;stroke-width:1.25;cursor:ns-resize;touch-action:none}
 </style>
 </head>
 <body>
@@ -42,6 +61,11 @@
 <script src="vendor/exifr.js"></script>
 <div id="app" v-cloak>
 <svg width="0" height="0" class="position-absolute" aria-hidden="true"><defs>
+<filter v-for="(values,id) in {'compact-tone':compactTone,'editor-tone':editorTone}" :key="id" :id="id" color-interpolation-filters="sRGB">
+  <feComponentTransfer v-if="values">
+    <feFuncR type="table" v-bind="{tableValues:values}"/><feFuncG type="table" v-bind="{tableValues:values}"/><feFuncB type="table" v-bind="{tableValues:values}"/>
+  </feComponentTransfer>
+</filter>
 <symbol id="icon-cal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M7.5 3v4M16.5 3v4M4 10h16M8 14h2m4 0h2m-8 3h2"/></g></symbol>
 <symbol id="icon-lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3m-4 4v3"/></g></symbol>
 <symbol id="icon-grid" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M10 3v18m4-18v18M3 10h18M3 14h18"/></g></symbol>
@@ -75,7 +99,7 @@
 <p class="muted mini mb-0 mt-2">{{chosen.name}} <span v-if="cropWarning">· <strong>{{cropWarning}}</strong></span></p>
 <div class="viewport">
   <div class="crop" :style="cropBoxStyle(current)" @pointerdown="startDrag($event)" @pointermove="moveCrop($event)" @pointerup="dragging=null" @pointercancel="dragging=null">
-    <div class="crop-content" :style="cropTransform(current)"><img :src="chosen.thumb" :alt="chosen.name" :style="imageCropStyle(current)"></div>
+    <div class="crop-content" :style="cropTransform(current)"><img :src="chosen.thumb" :alt="chosen.name" :style="[imageCropStyle(current),compactTone && {filter:'url(#compact-tone)'}]"></div>
     <div v-if="guide" class="guides"></div>
   </div>
 </div>
@@ -125,11 +149,20 @@
     <button type="button" class="btn btn-sm btn-outline-light" @click="$refs.cropDialog.close()" autofocus>Zavřít</button>
   </div>
   <div class="crop-workspace">
-    <div class="crop-stage">
-      <div class="crop" :style="cropBoxStyle(editorCrop)" @pointerdown="startDrag($event,editorDraft)" @pointermove="moveCrop($event,editorDraft)" @pointerup="dragging=null" @pointercancel="dragging=null">
-        <div class="crop-content" :style="cropTransform(editorCrop)"><img :src="chosen.src" :alt="chosen.name" :style="imageCropStyle(editorCrop)"></div>
-        <div v-if="guide" class="guides"></div>
+    <div ref="editorStage" class="crop-stage" tabindex="0" aria-label="Plocha ořezu. Šipky posouvají, plus a minus přibližují, Shift se šipkami otáčí."
+      :data-mode="editorComparison?'compare':editorMode" @pointerdown="editorPointerDown" @pointermove="editorPointerMove"
+      @pointerup="editorPointerUp" @pointercancel="editorPointerUp" @lostpointercapture="editorPointerUp"
+      @wheel.prevent="editorWheel" @keydown="editorKey">
+      <div ref="editorFrame" class="crop" :style="cropBoxStyle(editorCrop)">
+        <div class="crop-content" :style="cropTransform(editorCrop)"><img :src="chosen.src" :alt="chosen.name" :style="[imageCropStyle(editorCrop),editorTone && {filter:'url(#editor-tone)'}]"></div>
+        <div class="crop-border" aria-hidden="true"></div>
+        <div v-if="levelGuide" class="level-grid" aria-hidden="true"></div>
+        <div v-if="guide" class="guides" aria-hidden="true"></div>
       </div>
+      <svg v-if="levelPoints" class="level-line" aria-hidden="true">
+        <line :x1="levelPoints.start.x" :y1="levelPoints.start.y" :x2="levelPoints.end.x" :y2="levelPoints.end.y" />
+        <circle :cx="levelPoints.start.x" :cy="levelPoints.start.y" r="4" />
+      </svg>
     </div>
     <aside class="crop-controls" aria-label="Úpravy ořezu">
       <div>
@@ -156,18 +189,56 @@
         <p v-if="editorComparison" class="mini muted my-2">{{relevantFaceCount?'Návrh bere v úvahu zjištěné tváře a zlatý řez.':'Nabízí se středový ořez. Po analýze lze zohlednit tváře.'}}</p>
         <button v-if="editorComparison" class="btn btn-sm btn-green" @click="applyEditorSuggestion">Použít doporučení</button>
       </div>
-      <div v-if="!editorComparison" class="checks">
-        <label class="check crop-control"><span class="settings-label">Vodorovně <strong>{{Math.round(editorDraft.x)}} %</strong></span><input class="crop-range" type="range" min="0" max="100" v-model.number="editorDraft.x"></label>
-        <label class="check crop-control"><span class="settings-label">Svisle <strong>{{Math.round(editorDraft.y)}} %</strong></span><input class="crop-range" type="range" min="0" max="100" v-model.number="editorDraft.y"></label>
-        <label class="check crop-control"><span class="settings-label">Přiblížení <strong>{{Math.round(editorDraft.magnification*100)}} %</strong></span><input class="crop-range" type="range" min="1" max="3" step=".01" v-model.number="editorDraft.magnification"></label>
-        <label class="check crop-control"><span class="settings-label">Narovnání <strong>{{editorDraft.angle}}°</strong></span><input class="crop-range" type="range" min="-8" max="8" step=".1" v-model.number="editorDraft.angle"></label>
-      </div>
+      <template v-if="!editorComparison">
+        <div>
+          <h3 class="mb-2">Horizont a ovládání</h3>
+          <div class="d-flex gap-1 flex-wrap">
+            <button class="btn btn-sm btn-outline-green" :aria-pressed="editorMode==='pan'" @click="selectEditorMode('pan')">Posouvat</button>
+            <button class="btn btn-sm btn-outline-green" :aria-pressed="editorMode==='rotate'" @click="selectEditorMode('rotate')">Otáčet tažením</button>
+            <button class="btn btn-sm btn-outline-green" :aria-pressed="editorMode==='level'" @click="selectEditorMode('level')">Vyznačit horizont</button>
+            <button class="btn btn-sm btn-outline-green" :aria-pressed="levelGuide" @click="levelGuide=!levelGuide">Vodorovná mřížka</button>
+            <button v-if="measuredAngle!==null" class="btn btn-sm btn-outline-green" @click="quickLevel">Srovnat podle analýzy</button>
+            <button class="btn btn-sm btn-outline-green" @click="editorDraft.angle=0">Vynulovat náklon</button>
+          </div>
+          <p v-if="editorMode==='level'" class="mini muted mb-0 mt-2" role="status">{{levelPoints?'Označte druhý bod na stejné vodorovné linii.':'Označte dva body na čáře, která má být vodorovná.'}}</p>
+          <details class="mt-2 mini"><summary>Myš, klávesnice a dotyk</summary><p class="mb-0 mt-1">Tažením posouváte, kolečkem měníte zoom. Shift při tažení nebo kolečku otáčí. Na ploše použijte také šipky, + a − nebo Shift se šipkami. Jedním prstem posouváte. Dvěma prsty můžete posouvat, měnit zoom i otáčet.</p></details>
+        </div>
+        <div class="checks">
+          <label class="check crop-control"><span class="settings-label">Vodorovně <strong>{{Math.round(editorDraft.x)}} %</strong></span><input class="crop-range" type="range" min="0" max="100" v-model.number="editorDraft.x"></label>
+          <label class="check crop-control"><span class="settings-label">Svisle <strong>{{Math.round(editorDraft.y)}} %</strong></span><input class="crop-range" type="range" min="0" max="100" v-model.number="editorDraft.y"></label>
+          <label class="check crop-control"><span class="settings-label">Přiblížení <strong>{{Math.round(editorDraft.magnification*100)}} %</strong></span><input class="crop-range" type="range" min="1" max="3" step=".01" v-model.number="editorDraft.magnification"></label>
+          <label class="check crop-control"><span class="settings-label">Natočení <strong>{{editorDraft.angle}}°</strong></span><input class="crop-range" type="range" min="-180" max="180" step=".1" v-model.number="editorDraft.angle"></label>
+        </div>
+      </template>
+      <details class="tone-section">
+        <summary>Světlo a kontrast</summary>
+        <div class="checks mt-2">
+          <label class="check crop-control"><span class="settings-label">Světlo <strong>{{editorDraft.brightness}}</strong></span><input class="crop-range" type="range" min="-100" max="100" v-model.number="editorDraft.brightness" @input="toneBefore=false"></label>
+          <label class="check crop-control"><span class="settings-label">Kontrast <strong>{{editorDraft.contrast}}</strong></span><input class="crop-range" type="range" min="-100" max="100" v-model.number="editorDraft.contrast" @input="toneBefore=false"></label>
+        </div>
+        <div class="d-flex gap-1 flex-wrap mt-2">
+          <button class="btn btn-sm btn-outline-green" :aria-pressed="toneBefore" @click="toneBefore=!toneBefore">{{toneBefore?'Zobrazit úpravy':'Původní světlo'}}</button>
+          <button class="btn btn-sm btn-outline-green" @click="resetTone">Reset světla a kontrastu</button>
+          <button class="btn btn-sm btn-outline-green" :aria-expanded="curveVisible" @click="curveVisible=!curveVisible">Tónová křivka</button>
+        </div>
+        <div v-if="curveVisible" class="mt-2">
+          <svg class="tone-plot" viewBox="0 0 100 100" aria-label="Tónová křivka" role="img">
+            <path class="plot-grid" d="M25 0v100M50 0v100M75 0v100M0 25h100M0 50h100M0 75h100"/>
+            <path class="curve-baseline" d="M0 100 100 0"/>
+            <polyline class="curve-current" :points="curveLine"/>
+            <circle v-for="i in [0,1,2]" :key="i" :cx="curveCoordinates[i+1][0]" :cy="curveCoordinates[i+1][1]" r="4"
+              @pointerdown="curvePointerDown($event,i)" @pointermove="curvePointerMove" @pointerup="curveDrag=null" @pointercancel="curveDrag=null"/>
+          </svg>
+          <div class="d-flex justify-content-between mini muted"><span>Vstupní stíny</span><span>Vstupní světla</span></div>
+          <label v-for="(label,i) in ['Stíny','Střední tóny','Světla']" :key="label" class="crop-control mini mt-1"><span class="settings-label">{{label}} <strong>{{editorDraft.curve[i]}} %</strong></span><input class="crop-range" type="range" min="0" max="100" :value="editorDraft.curve[i]" @input="setCurvePoint(i,Number($event.target.value))"></label>
+        </div>
+      </details>
     </aside>
   </div>
   <div class="crop-footer">
     <span v-if="editorWarning" class="mini crop-warning" aria-live="polite">{{editorWarning}}</span>
-    <span v-else class="mini muted">{{editorComparison?'Náhled doporučeného ořezu':'Polohu lze upravit tažením fotografie.'}}</span>
-    <div class="crop-actions"><button class="btn btn-sm btn-outline-light" @click="$refs.cropDialog.close()">Zrušit</button><button class="btn btn-sm btn-light" :disabled="editorComparison || (editorDraft.ratio==='custom' && !customValid)" @click="saveEditor">Uložit ořez</button></div>
+    <span v-else class="mini muted">{{editorComparison?'Náhled doporučeného ořezu':editorMode==='rotate'?'Tažením do stran otočíte fotografii.':'Rámeček drží zvolený poměr stran.'}}</span>
+    <div class="crop-actions"><button class="btn btn-sm btn-outline-light" @click="$refs.cropDialog.close()">Zrušit</button><button class="btn btn-sm btn-light" :disabled="editorComparison || (editorDraft.ratio==='custom' && !customValid)" @click="saveEditor">Uložit úpravy</button></div>
   </div>
 </dialog>
 <div v-if="exportSummary" class="scrim" @click.self="exportSummary=false"><section class="sheet dialog" role="dialog" aria-modal="true" aria-labelledby="exportTitle"><h2 id="exportTitle">Export fotek pro tisk</h2><p class="mt-2 muted">ZIP bude obsahovat 12 oříznutých JPEGů z originálů pod názvy 01.jpg až 12.jpg.</p><p v-if="printWarnings" class="alert alert-warning">{{printWarnings}} z 12 fotek má upozornění. Rozlišení zůstane podle skutečného ořezu.</p><div class="d-flex gap-2"><button class="btn btn-outline-green" @click="exportSummary=false">Zpět</button><button class="btn btn-green" @click="downloadZip">Vytvořit ZIP</button></div></section></div>
