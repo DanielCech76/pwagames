@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dvanáct měsíců · Fotokalendář</title>
+<link rel="stylesheet" href="vendor/bootstrap.css">
+<style>
+:root{--ink:#252d27;--muted:#58665b;--green:#315843;--deep:#224332;--sage:#e6eee6;--line:#dce4da;--paper:#f4f6f1;--warm:#f6ead3;--warn:#795113}
+[v-cloak]{display:none}body{background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}.wrap{max-width:1390px;margin:auto;padding-inline:clamp(16px,4vw,60px)}header{background:#fff;border-bottom:1px solid var(--line)}.mast{min-height:77px;display:flex;align-items:center;justify-content:space-between;gap:14px}.brand{display:flex;align-items:center;gap:12px;font-weight:720;letter-spacing:-.03em}.brandmark{width:37px;height:37px;border-radius:11px;background:var(--deep);color:#fff;display:grid;place-items:center}.brandmark svg{width:21px}.muted{color:var(--muted)}.mini{font-size:.875rem}.micro{font-size:.78rem}.pill{display:inline-flex;align-items:center;gap:.32rem;border-radius:30px;background:var(--sage);color:var(--deep);font-size:.82rem;padding:4px 11px;font-weight:650;white-space:nowrap}.caution{color:var(--warn);background:var(--warm)}.top{padding-block:29px 19px;display:flex;justify-content:space-between;align-items:end;gap:15px;flex-wrap:wrap}h1,h2{font-family:system-ui,sans-serif;letter-spacing:-.05em;font-weight:750}h1{font-size:clamp(2rem,4vw,3.55rem);line-height:1;margin:0 0 8px}h2{font-size:clamp(1.45rem,2.7vw,2rem);line-height:1.13;margin:0}h3{margin:0;font-size:1rem;font-weight:700}.navrow{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:20px;overflow:auto}.navrow button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px 11px;white-space:nowrap;color:var(--muted);font-weight:620}.navrow .current{color:var(--deep);border-color:var(--green)}.sheet{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 6px #203c2910}.calendar{padding:18px}.calendar-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}.month{border:1px solid var(--line);border-radius:11px;background:#fff;padding:0;min-width:0;text-align:left;overflow:hidden;color:inherit}.month.selected{box-shadow:0 0 0 2px var(--green);border-color:var(--green);background:var(--sage)}.month:hover,.variant:hover,.photo-item:hover{border-color:var(--green)}.month img,.month .empty{display:block;width:100%;aspect-ratio:1.45;object-fit:cover;background:var(--sage)}.empty{display:grid!important;place-items:center;color:var(--green)}.month-label{display:flex;justify-content:space-between;gap:2px;align-items:center;padding:6px 6px;font-size:clamp(.79rem,1.15vw,.91rem);font-weight:680}.small-icon{width:14px;height:14px;vertical-align:-2px;flex-shrink:0}.layout{display:grid;grid-template-columns:minmax(320px,.9fr) minmax(0,1.5fr);gap:18px;align-items:start}.editor{padding:18px}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.btn{font-weight:640;border-radius:8px}.btn-green{--bs-btn-color:#fff;--bs-btn-bg:var(--green);--bs-btn-border-color:var(--green);--bs-btn-hover-color:#fff;--bs-btn-hover-bg:var(--deep);--bs-btn-hover-border-color:var(--deep);--bs-btn-active-color:#fff;--bs-btn-active-bg:var(--deep);--bs-btn-active-border-color:var(--deep)}.btn-outline-green{--bs-btn-color:var(--deep);--bs-btn-border-color:#bccabd;--bs-btn-hover-color:var(--deep);--bs-btn-hover-bg:var(--sage);--bs-btn-hover-border-color:var(--green);--bs-btn-active-color:#fff;--bs-btn-active-bg:var(--green);--bs-btn-active-border-color:var(--green)}.viewport{margin-top:12px;background:#edf1eb;min-height:290px;max-height:340px;display:grid;place-items:center;border-radius:12px;overflow:hidden;position:relative}.crop{height:clamp(255px,29vw,320px);aspect-ratio:var(--ratio);overflow:hidden;position:relative;touch-action:none;cursor:grab;background:#dfe8df;isolation:isolate}.crop:active{cursor:grabbing}.crop img{width:100%;height:100%;object-fit:cover;pointer-events:none;position:absolute;inset:0}.guides{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent 37.85%,#fffe 38.2%,transparent 38.55%,transparent 61.45%,#fffe 61.8%,transparent 62.15%),linear-gradient(transparent 37.85%,#fffe 38.2%,transparent 38.55%,transparent 61.45%,#fffe 61.8%,transparent 62.15%);border:1px solid #fff9}.stage-meta{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:7px;margin:9px 0 13px}.variants{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:8px}.variant,.photo-item{border:1px solid var(--line);border-radius:9px;padding:0;overflow:hidden;text-align:left;background:#fff;color:inherit;min-width:0}.variant.active{border:2px solid var(--green);background:var(--sage)}.variant img{display:block;width:100%;aspect-ratio:2.55;object-fit:cover}.variant span,.photo-item span{display:block;padding:5px 7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.81rem;font-weight:640}.editor details{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}.editor summary{font-weight:650;color:var(--deep);cursor:pointer}.checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}.check{padding:9px 10px;border-radius:8px;background:var(--paper)}.check strong{display:block;font-size:.88rem}.check span{font-size:.84rem;color:var(--muted)}.face-box{position:relative;width:min(100%,150px);aspect-ratio:1.12;overflow:hidden;border-radius:8px;background:#e6eee6}.face-box img{display:block;width:100%;height:100%;object-fit:cover}.uploader{padding:40px 20px;text-align:center;border:2px dashed #a9bfad;border-radius:12px;background:#f7faf6}.uploader.drag{background:#e2eee2}.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(114px,1fr));gap:10px}.photo-item img{width:100%;aspect-ratio:1.3;object-fit:cover;display:block}.photo-item:disabled,.variant:disabled{opacity:.68}.print-img{height:46px;width:42px;border-radius:6px;object-fit:cover}.print td,.print th{vertical-align:middle}.scrim{position:fixed;inset:0;background:#23322bc0;display:grid;place-items:center;z-index:5;padding:12px}.dialog{width:min(720px,100%);max-height:88vh;overflow:auto;padding:20px}.notice{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);z-index:9;background:var(--deep);color:#fff;padding:10px 16px;border-radius:10px;box-shadow:0 4px 10px #0003;width:max-content;max-width:95vw}.hero-icon{width:26px;height:26px}.settings-label{display:flex;justify-content:space-between;gap:8px;font-size:.88rem}footer{padding-block:20px}.crop-range{accent-color:var(--green);width:100%}img{background-color:#dbe5d9}
+@media(max-width:850px){.layout{grid-template-columns:minmax(265px,.9fr) minmax(0,1.25fr);gap:12px}.calendar,.editor{padding:12px}.calendar-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.viewport{min-height:265px}.crop{height:250px}.month-label{padding:5px}}
+@media(max-width:639px){.layout{display:flex;flex-direction:column;gap:12px}.calendar,.editor{width:100%}.calendar-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.month img,.month .empty{aspect-ratio:1.7}.viewport{min-height:285px}.crop{height:270px}.top{padding-block:22px 14px}.navrow{margin-bottom:12px}.navrow button{padding-inline:10px}.mast{min-height:60px}}
+/* Both previews share the crop geometry used for JPEG export. */
+.viewport{container-type:size;height:clamp(265px,36vw,340px)}
+.crop{width:min(100cqw,calc(100cqh * var(--ratio)));height:auto;max-width:none;aspect-ratio:var(--ratio)}
+.crop-content{position:absolute;inset:0;pointer-events:none}
+.crop .crop-content img{position:absolute;right:auto;bottom:auto;max-width:none;object-fit:fill}
+.crop-editor{position:fixed;inset:0;margin:0;width:100%;height:100dvh;max-width:none;max-height:none;padding:0;border:0;background:#171d19;color:#fff;overflow:hidden}
+.crop-editor::backdrop{background:#171d19}
+.crop-editor[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.crop-toolbar,.crop-footer{padding:10px clamp(12px,3vw,26px);background:#26332a;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.crop-toolbar h2{font-size:clamp(1.25rem,3vw,1.8rem);margin:0}
+.crop-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);min-height:0}
+.crop-stage{min-width:0;min-height:0;display:grid;place-items:center;container-type:size}
+.crop-controls{color:var(--ink);background:#fff;min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px;display:grid;gap:12px;align-content:start}
+.crop-controls .checks{margin:0}
+.crop-control{display:block}
+.crop-control input{display:block}
+.crop-editor .crop-footer .muted,.crop-editor .crop-toolbar .muted{color:#dbe9df}
+.crop-footer .crop-actions{display:flex;gap:7px;flex-wrap:wrap}
+.crop-warning{color:#ffdc9b}
+@media(max-width:680px){
+  .crop-workspace{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,38%)}
+  .crop-controls{padding:9px 12px;gap:8px}
+  .crop-toolbar,.crop-footer{padding-block:7px}
+}
+body:has(.crop-editor[open]){overflow:hidden}
+.crop-stage{position:relative;overflow:hidden;isolation:isolate;touch-action:none;user-select:none;cursor:grab}
+.crop-stage:active{cursor:grabbing}
+.crop-stage[data-mode=level],.crop-stage[data-mode=rotate]{cursor:crosshair}
+.crop-stage[data-mode=compare]{cursor:default}
+.crop-stage:focus-visible{outline:2px solid #d5efdc;outline-offset:-3px}
+.crop-stage .crop{width:min(calc(100cqw - 32px),calc((100cqh - 32px) * var(--ratio)));overflow:visible;background:none;cursor:inherit;pointer-events:none}
+.crop-border{position:absolute;inset:0;box-shadow:0 0 0 160vmax #101913ad,inset 0 0 0 2px #fff;pointer-events:none}
+.level-grid{position:absolute;inset:0;pointer-events:none;background:linear-gradient(transparent calc(50% - .7px),#ccffcf calc(50% - .7px),#ccffcf calc(50% + .7px),transparent calc(50% + .7px)),repeating-linear-gradient(transparent 0,transparent calc(25% - .6px),#ffffff75 calc(25% - .6px),#ffffff75 25%)}
+.level-line{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.level-line line{stroke:#fff4ab;stroke-width:2;stroke-dasharray:6 4}
+.level-line circle{fill:#fff4ab}
+.tone-plot{display:block;width:min(100%,185px);aspect-ratio:1;margin:7px auto;color:var(--green);background:#f4f6f1;border:1px solid var(--line);border-radius:8px;touch-action:none}
+.tone-plot .plot-grid{stroke:#a8b7ab;stroke-width:.4;fill:none}
+.tone-plot .curve-baseline{stroke:#829587;stroke-width:.55;stroke-dasharray:2 2}
+.tone-plot .curve-current{stroke:currentColor;stroke-width:1.6;fill:none}
+.tone-plot circle{fill:white;stroke:currentColor;stroke-width:1.25;cursor:ns-resize;touch-action:none}
+/* Compact calendar and controls that float above the fullscreen photograph. */
+.layout{grid-template-columns:minmax(285px,.95fr) minmax(285px,1.3fr) minmax(215px,.7fr);gap:12px}
+.motif-panel{padding:14px}
+.motif-list{display:flex;flex-wrap:wrap;gap:5px;margin:9px 0}
+.motif-tag{border:1px solid #bdcabe;border-radius:20px;padding:3px 8px;background:var(--sage);color:var(--deep);font-size:.875rem;display:inline-flex;align-items:center;gap:6px}
+.motif-tag button{min-width:24px;min-height:24px;padding:0;border:0;background:transparent;color:inherit;font-weight:700}
+.motif-panel .variants{grid-template-columns:repeat(3,minmax(0,1fr))}
+.month[draggable=true]{cursor:grab}
+.month.drag-source{outline:2px dashed var(--green);outline-offset:1px;opacity:.72}
+.month.drop-target{outline:3px solid var(--green);outline-offset:2px}
+.crop-editor[open]{display:block;background:#151c19}
+.crop-workspace{display:block;position:absolute;inset:0}
+.crop-stage{position:absolute;inset:0}
+.crop-stage .crop{width:min(calc(100cqw - 28px),calc((100cqh - 118px) * var(--ratio)))}
+.crop-toolbar{position:absolute;z-index:2;inset:0 0 auto;padding:7px max(10px,env(safe-area-inset-right)) 7px max(10px,env(safe-area-inset-left));background:#18201ae0;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center}
+.crop-toolbar h2{font-size:clamp(1rem,2.1vw,1.35rem);font-weight:750;line-height:1.15;letter-spacing:-.02em}
+.crop-toolbar .crop-commit{justify-self:end;display:flex;gap:4px;align-items:center}
+.crop-toolbar .btn,.toolstrip .btn{min-height:38px;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.crop-toolbar .history-actions{display:flex;gap:4px}
+.toolstrip{position:absolute;z-index:3;inset:auto 0 max(7px,env(safe-area-inset-bottom));display:flex;flex-wrap:nowrap;gap:3px;justify-content:center;max-width:max-content;margin:auto;padding:4px;background:#1a261fed;border:1px solid #566458;border-radius:12px}
+.toolstrip .btn{border-color:transparent;white-space:nowrap;padding-inline:8px}
+.toolstrip .btn.active{background:#dcebe1;color:#203e30}
+.editor-icon{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.editor-flyout{position:absolute;z-index:2;bottom:calc(58px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(640px,calc(100% - 16px));max-height:min(42dvh,350px);overflow:auto;overscroll-behavior:contain;color:#fff;background:#202e25f5;border:1px solid #66746a;border-radius:11px;padding:10px 12px;box-shadow:0 8px 26px #0006;display:grid;gap:8px;align-content:start;margin:0}
+.editor-flyout .check{background:#35463a;color:white;padding:5px 8px}
+.editor-flyout .check span,.editor-flyout .muted{color:#e2eee5}
+.editor-flyout .btn-outline-green{--bs-btn-color:#fafffb;--bs-btn-border-color:#789682;--bs-btn-hover-color:#172c20;--bs-btn-hover-bg:#e1eee5;--bs-btn-active-color:#172c20;--bs-btn-active-bg:#e1eee5}
+.editor-flyout .checks{margin:0;gap:5px}
+.editor-flyout .crop-range{accent-color:#b4dfbd}
+.editor-flyout .tone-plot{width:min(150px,100%);margin:0 4px 0 0}
+.curve-row{display:flex;gap:10px;align-items:center}
+.curve-row .curve-sliders{flex:1}
+.tone-overview{display:grid;grid-template-columns:minmax(125px,.8fr) minmax(148px,1.2fr);gap:8px;align-items:start}
+.tone-histogram{display:block;width:100%;height:44px;background:#151d18;border-radius:5px;border:1px solid #506154;color:#9dd6aa}
+.tone-histogram path{fill:currentColor;opacity:.84}
+.clip-labels{display:flex;gap:8px;flex-wrap:wrap;font-size:.75rem}
+.clip-key::before{content:'';display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;background:var(--clip)}
+.crop .clipping-layer{inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none;position:absolute}
+.crop-info{position:absolute;top:51px;left:8px;right:8px;text-align:center;pointer-events:none}
+.crop-info span{color:white;background:#27342bec;border-radius:16px;padding:4px 9px}
+.crop-info .crop-warning{color:#ffe3a2}
+.editor-copy-layer{position:absolute;z-index:4;inset:0;display:grid;place-items:center;background:#101712ac;padding:12px}
+.editor-copy-box{width:min(440px,100%);max-height:85dvh;overflow:auto;background:white;color:var(--ink);border-radius:12px;padding:16px}
+.copy-months{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:9px 0}
+.copy-months label{display:flex;gap:5px;align-items:center;padding:5px 4px;border:1px solid #d5dfd4;border-radius:5px;font-size:.85rem}
+@media(max-width:1060px) and (min-width:640px){.layout{grid-template-columns:minmax(260px,.9fr) minmax(0,1.1fr)}.motif-panel{grid-column:2}}
+@media(max-width:639px){.motif-panel{width:100%}.toolstrip .btn{padding-inline:6px;font-size:.8rem;min-height:37px}.toolstrip .editor-icon{width:15px;height:15px}.crop-toolbar .crop-subtitle{display:none}.crop-toolbar .btn{padding:4px 6px}.crop-info{top:49px}.editor-flyout{max-height:40dvh}.tone-overview{gap:5px}}
+@media(max-width:355px){.toolstrip .btn{padding-inline:5px;font-size:.76rem}.toolstrip .editor-icon{display:none}}
+</style>
+</head>
+<body>
+<script src="vendor/vue.js"></script>
+<script src="vendor/jszip.js"></script>
+
+<div id="app" v-cloak>
+<svg width="0" height="0" class="position-absolute" aria-hidden="true"><defs>
+<filter v-for="(values,id) in {'compact-tone':compactTone,'editor-tone':editorTone}" :key="id" :id="id" color-interpolation-filters="sRGB">
+  <feComponentTransfer v-if="values">
+    <feFuncR type="table" v-bind="{tableValues:values}"/><feFuncG type="table" v-bind="{tableValues:values}"/><feFuncB type="table" v-bind="{tableValues:values}"/>
+  </feComponentTransfer>
+</filter>
+<symbol id="icon-cal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M7.5 3v4M16.5 3v4M4 10h16M8 14h2m4 0h2m-8 3h2"/></g></symbol>
+<symbol id="icon-lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3m-4 4v3"/></g></symbol>
+<symbol id="icon-grid" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M10 3v18m4-18v18M3 10h18M3 14h18"/></g></symbol>
+<symbol id="icon-undo" viewBox="0 0 24 24"><path d="M8 5 3 10l5 5M3 10h11a5 5 0 0 1 0 10h-3"/></symbol>
+<symbol id="icon-redo" viewBox="0 0 24 24"><path d="m16 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10h3"/></symbol>
+<symbol id="icon-crop" viewBox="0 0 24 24"><path d="M5 2v17h17M2 5h17v17"/></symbol>
+<symbol id="icon-level" viewBox="0 0 24 24"><path d="M3 18h18M4 13l15-6M5 11l1 4M17 5l2 4"/></symbol>
+<symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
+<symbol id="icon-curve" viewBox="0 0 24 24"><path d="M4 19c8 0 8-14 16-14"/><circle cx="4" cy="19" r="1.5"/><circle cx="20" cy="5" r="1.5"/></symbol>
+<symbol id="icon-compare" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></symbol>
+<symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</defs></svg>
+<header><div class="wrap mast"><div class="brand"><div class="brandmark"><svg><use href="#icon-cal"/></svg></div>Dvanáct měsíců</div><div class="d-flex align-items-center gap-2 flex-wrap justify-content-end"><span class="pill">Fotky zůstávají na zařízení</span><button class="btn btn-sm btn-outline-green" @click="backToCollection">Zpět do kolekce</button></div></div></header>
+<main class="wrap">
+<div class="top"><div><h1>Rodinný fotokalendář</h1><p class="muted mb-0">Vyberte, ořízněte a stáhněte jednu fotku pro každý měsíc.</p></div><button v-if="tab!=='print'" class="btn btn-green" @click="changeTab('print')">Zkontrolovat tisk</button></div>
+<nav class="navrow" aria-label="Kroky"><button v-for="step in tabs" :key="step.id" type="button" :class="{current:tab===step.id}" :aria-current="tab===step.id?'page':null" @click="changeTab(step.id)">{{step.label}}</button></nav>
+<section v-if="tab==='import'" class="sheet p-3 p-md-4">
+<div class="toolbar mb-3"><h2>Vyberte fotky</h2><button class="btn btn-outline-green" @click="changeTab('calendar')">Otevřít kalendář</button></div>
+<input class="visually-hidden" type="file" id="photo-files" ref="photoFiles" :disabled="busy" accept="image/*" multiple @change="readFiles($event.target.files);$event.target.value=''">
+<div class="uploader mb-3" :class="{drag:dragOver}" @dragover.prevent="dragOver=true" @dragleave.prevent="dragOver=false" @drop.prevent="dragOver=false;readFiles($event.dataTransfer.files)">
+<svg class="hero-icon mb-2"><use href="#icon-grid"/></svg><h3>Přetáhněte fotografie sem</h3><p class="muted mini mb-3">Můžete vybrat více souborů. Fotky se otevřou v tomto prohlížeči.</p><button type="button" class="btn btn-green" :disabled="busy" @click="$refs.photoFiles.click()">Přidat fotografie</button></div>
+<div class="check mb-3 p-3" aria-live="polite">
+<div class="toolbar"><div><h3>Automatický výběr</h3><span>{{uploads.length}} fotek · výběr podle motivů, barev a kvality</span></div><button class="btn btn-green" :disabled="busy || !uploads.length" @click="propose">Navrhnout podle motivů</button></div>
+<template v-if="busy"><div class="progress mt-3" role="progressbar" aria-label="Průběh zpracování" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" :style="{width:progress+'%',background:'var(--green)'}"></div></div><p class="mini muted mb-0 mt-2">{{progressLabel}}</p></template>
+<label class="d-flex gap-2 align-items-center mini mt-2"><input class="form-check-input m-0" v-model="preferGaze" :disabled="busy" type="checkbox">Upřednostnit odhadovaný pohled k objektivu</label>
+<p v-if="uploads.some(photo=>photo.analysis?.motifError)" class="mini muted mb-0 mt-2">Rozpoznávání obsahu není dostupné u všech fotek. Použijí se barvy a ruční štítky.</p>
+<p v-if="uploads.some(photo=>photo.analysis?.faceError)" class="mini muted mb-0 mt-2">Kontrola tváří je u některých fotek nedostupná. Ruční výběr a export fungují dál.</p>
+</div>
+<h3 v-if="uploads.length" class="mb-2">Přidané fotografie ({{uploads.length}})</h3>
+<div class="photos"><button class="photo-item" v-for="photo in uploads" :key="photo.id" @click="openPhoto(photo)" :title="'Otevřít '+photo.name"><img :src="photo.thumb" alt=""><span>{{photo.name}}</span></button></div>
+</section>
+<div v-else-if="tab==='calendar'" class="layout">
+<section class="sheet calendar" aria-label="Výběr měsíce"><div class="toolbar"><h2>Dvanáct měsíců</h2><span class="pill">{{filled}} / 12 vybráno</span></div>
+<div class="calendar-grid"><button class="month" v-for="(month,i) in months" :key="month.name" :class="{selected:index===i,'drag-source':monthDrag===i,'drop-target':monthHover===i}" :aria-pressed="index===i" :draggable="!!month.photo && !month.locked && !busy" @dragstart="dragMonth($event,i)" @dragover="overMonth($event,i)" @dragleave="leaveMonth($event,i)" @drop="dropMonth($event,i)" @dragend="endMonthDrag" @click="selectMonth(i)"><img v-if="getPhoto(month.photo)" :src="getPhoto(month.photo).thumb" draggable="false" alt=""><span v-else class="empty" aria-hidden="true">+</span><span class="month-label">{{month.name}}<svg v-if="month.locked" class="small-icon" aria-label="Zamčeno"><use href="#icon-lock"/></svg><span v-else-if="month.photo && needsReview(month)" class="small-icon text-warning-emphasis" aria-label="Ke kontrole">●</span></span></button></div>
+<div class="toolbar mt-2"><p class="muted mini mb-0">{{locked}} zamčeno · {{reviewCount}} ke kontrole</p><button class="btn btn-sm btn-outline-green" :disabled="!chosen || current.locked || busy" @click="monthMove=true">Přesunout do…</button></div>
+</section>
+<section class="sheet editor" aria-label="Detail měsíce">
+<div class="toolbar"><div><h2>{{current.name}}</h2></div><button v-if="chosen" class="btn btn-sm btn-outline-green" @click="current.locked=!current.locked" :aria-pressed="current.locked"><svg class="small-icon me-1"><use href="#icon-lock"/></svg>{{current.locked?'Odemknout výběr':'Zamknout výběr'}}</button></div>
+<template v-if="chosen">
+<p class="muted mini mb-0 mt-2">{{chosen.name}} <span v-if="cropWarning">· <strong>{{cropWarning}}</strong></span></p>
+<div class="viewport">
+  <div class="crop" :style="cropBoxStyle(current)" @pointerdown="startDrag($event)" @pointermove="moveCrop($event)" @pointerup="dragging=null" @pointercancel="dragging=null">
+    <div class="crop-content" :style="cropTransform(current)"><img :src="chosen.thumb" :alt="chosen.name" :style="[imageCropStyle(current),compactTone && {filter:'url(#compact-tone)'}]"></div>
+    <div v-if="guide" class="guides"></div>
+  </div>
+</div>
+<div class="stage-meta">
+  <span class="pill">{{ratioLabel(current)}} · {{pixelLabel(current)}}</span>
+  <button class="btn btn-sm btn-green" @click="openEditor()">Náhled na celou obrazovku</button>
+</div>
+<details><summary>Proč tahle fotka a co zkontrolovat</summary>
+<div class="checks"><div class="check" v-for="item in quality" :key="item.title"><strong>{{item.title}}</strong><span>{{item.result}}</span></div></div>
+<div v-if="chosen.analysis?.faces.length" class="mb-2">
+<p class="mini muted mb-2">Označte obě hlavní tváře, pokud jsou na fotce další lidé.</p>
+<div class="d-flex gap-2 flex-wrap align-items-center">
+<button v-for="(face,i) in chosen.analysis.faces" :key="face.id" class="btn btn-sm btn-outline-green text-start" :class="{active:faceChosen(face)}" :aria-pressed="faceChosen(face)" @click="toggleFace(face)"><span class="face-box d-block"><img :src="chosen.thumb" :alt="'Detail tváře '+(i+1)" :style="faceStyle(chosen,face)"></span><span class="micro">Tvář {{i+1}} · {{face.states.join(' / ')}}<br>Pohled {{face.gaze}}<br>Jas {{Math.round(face.light)}} / 255</span></button>
+</div></div>
+<label class="form-label mini mb-2 w-100">Motivy této fotky<input class="form-control form-control-sm" :value="chosen.tags.join(', ')" @change="setPhotoTags(chosen,$event.target.value)" placeholder="Např. dýně, podzimní les"></label>
+<label class="d-flex align-items-center gap-2 mini mb-2" v-if="needsReview(current)"><input class="form-check-input m-0" type="checkbox" v-model="current.reviewed">Zkontroloval jsem fotku a ořez</label><p v-else-if="current.reviewed" class="mini muted mb-1">Ruční kontrola potvrzena.</p>
+</details></template>
+<div v-else class="viewport p-3 text-center"><div><h3>Pro tento měsíc zatím chybí fotografie.</h3><p class="muted mini mb-0">Vyberte některou z variant nebo otevřete galerii.</p></div></div>
+</section>
+<aside class="sheet motif-panel" aria-label="Motivy a doporučení">
+  <h3>Motivy · {{current.name}}</h3>
+  <div class="motif-list">
+    <span v-for="(tag,i) in current.motifs" :key="tag" class="motif-tag">{{tag}}<button type="button" :aria-label="'Odebrat motiv '+tag" @click="current.motifs.splice(i,1)">×</button></span>
+  </div>
+  <form class="input-group input-group-sm" @submit.prevent="addMotif">
+    <input class="form-control" v-model="motifInput" maxlength="160" placeholder="Přidat motiv" aria-label="Nový motiv">
+    <button class="btn btn-outline-green" :disabled="!motifInput.trim()">Přidat</button>
+  </form>
+  <button class="btn btn-sm btn-green mt-2 w-100" :disabled="busy || !uploads.length" @click="propose">Navrhnout podle motivů</button>
+  <div class="toolbar mt-3"><h3>Podobné fotky</h3><button class="btn btn-sm btn-outline-green" :disabled="current.locked" @click="gallery=true">Vybrat z galerie</button></div>
+<div class="variants"><button class="variant" v-for="photo in candidates" :key="photo.id" :class="{active:photo.id===current.photo}" :disabled="current.locked" @click="choosePhoto(photo)"><img :src="photo.thumb" alt=""><span>{{photo.id===current.photo?'Vybráno':(useMonth(photo)?'Použito · '+useMonth(photo).name:photo.name)}}</span></button></div>
+</aside>
+</div>
+<section v-else class="sheet p-3 p-md-4">
+<div v-if="failure" class="alert alert-danger" role="alert">{{failure}}</div>
+<div class="toolbar mb-2"><div><h2>Kontrola pro tisk</h2><p class="muted mini mb-0">Velikost se vztahuje k fotografii po ořezu. Každý poměr má vlastní rozměry.</p></div><button class="btn btn-outline-green" @click="changeTab('calendar')">Upravit kalendář</button></div>
+<div class="row g-2 mb-3 mt-2">
+  <label v-for="fmt in formats" :key="fmt.id" class="col-6 col-md mini">{{fmt.id==='square'?'Strana 1:1 (cm)':fmt.id==='custom'?'Šířka vlastního ořezu (cm)':'Šířka '+fmt.label.split(' ')[0]+' (cm)'}}
+    <input type="number" min="0.1" max="200" step=".1" class="form-control" v-model.number="print[fmt.id==='portrait'?'w':fmt.id]">
+  </label>
+  <label class="col-6 col-md mini">Cílové rozlišení (ppi)<input type="number" min="1" max="1200" class="form-control" v-model.number="print.ppi"></label>
+</div>
+<div class="table-responsive"><table class="table print"><thead><tr><th>Měsíc</th><th>Ořez</th><th>Pixely po ořezu</th><th>Rozlišení v tisku</th><th>Stav</th></tr></thead><tbody><tr v-for="(month,i) in months" :key="month.name"><td><button class="btn btn-sm btn-outline-green text-nowrap" @click="selectMonth(i);changeTab('calendar')"><img v-if="getPhoto(month.photo)" class="print-img me-2" :src="getPhoto(month.photo).thumb" alt="">{{month.name}}</button></td><td>{{month.photo?ratioLabel(month):'—'}}</td><td>{{printInfo(month)?.pixels || '—'}}</td><td>{{printInfo(month)?.ppiLabel || '—'}}</td><td><span class="pill" :class="{caution:printInfo(month)?.level!=='ok'}">{{printInfo(month)?.status || 'Chybí fotografie'}}</span></td></tr></tbody></table></div>
+<button class="btn btn-green" :disabled="filled!==12 || exporting" @click="exportSummary=true">Stáhnout ZIP s fotografiemi</button>
+<p v-if="filled!==12" class="mini muted mt-2 mb-0">Pro export doplňte všech 12 měsíců. Vybráno {{filled}} / 12.</p>
+<p v-if="exporting" class="mini muted mt-2 mb-0" role="status">{{exportProgress}}</p>
+</section>
+</main>
+<footer class="wrap mini muted">Automatická doporučení můžete kdykoli upravit ručně.</footer>
+<div v-if="gallery" class="scrim" @click.self="gallery=false"><section class="sheet dialog" role="dialog" aria-modal="true" aria-labelledby="galleryTitle"><div class="toolbar mb-3"><h2 id="galleryTitle">Fotky pro {{current.name.toLowerCase()}}</h2><button class="btn btn-outline-green" @click="gallery=false">Zavřít</button></div><label class="visually-hidden" for="find-photo">Vyhledat fotografii</label><input id="find-photo" class="form-control mb-3" placeholder="Hledat podle názvu" v-model="query"><div class="photos"><button class="photo-item" v-for="p in filtered" :key="p.id" @click="choosePhoto(p)" :title="p.name"><img :src="p.thumb" alt=""><span>{{p.name}}</span><span v-if="useMonth(p)" class="muted">Použito · {{useMonth(p).name}}</span></button></div><p v-if="!filtered.length" class="muted mb-0">Žádná odpovídající fotka.</p></section></div>
+<div v-if="manualPhoto" class="scrim" @click.self="manualPhoto=null"><section class="sheet dialog" role="dialog" aria-modal="true" aria-labelledby="manualTitle"><div class="toolbar"><h2 id="manualTitle">Přiřadit fotografii</h2><button class="btn btn-outline-green" @click="manualPhoto=null">Zavřít</button></div><p class="mini muted mt-2">{{manualPhoto.name}}</p><div class="calendar-grid"><button v-for="(m,i) in months" :key="m.name" class="btn btn-outline-green btn-sm" :disabled="m.locked" @click="placeManual(i)">{{m.name}}</button></div></section></div>
+<div v-if="monthMove" class="scrim" @click.self="monthMove=false"><section class="sheet dialog" role="dialog" aria-modal="true" aria-labelledby="moveMonthTitle">
+  <div class="toolbar"><h2 id="moveMonthTitle">Přesunout fotku</h2><button class="btn btn-outline-green" @click="monthMove=false">Zavřít</button></div>
+  <p class="mini muted mt-2">Vyberte cílový měsíc pro fotku z měsíce {{current.name}}.</p>
+  <div class="calendar-grid"><button v-for="(m,i) in months" :key="m.name" class="btn btn-outline-green btn-sm" :disabled="!validMove(index,i)" @click="requestMove(index,i)">{{m.name}}</button></div>
+</section></div>
+<div v-if="swapRequest" class="scrim" @click.self="swapRequest=null"><section class="sheet dialog" role="dialog" aria-modal="true" aria-labelledby="swapMonthTitle">
+  <h2 id="swapMonthTitle">Prohodit měsíce?</h2>
+  <p class="mt-2">Fotky si vymění místa mezi měsíci {{months[swapRequest.from].name}} a {{months[swapRequest.to].name}}. Jejich úpravy se přenesou spolu s nimi.</p>
+  <div class="d-flex gap-2"><button class="btn btn-outline-green" @click="swapRequest=null">Zrušit</button><button class="btn btn-green" @click="moveAssignment(swapRequest.from,swapRequest.to)">Prohodit</button></div>
+</section></div>
+<div v-if="conflict" class="scrim" @click.self="conflict=null"><section class="sheet dialog" role="dialog" aria-modal="true" aria-labelledby="conflictTitle"><h2 id="conflictTitle">Fotka už je v kalendáři</h2><p class="mt-2">Fotku používá {{conflict.from.name}}. {{conflict.from.locked?'Tento výběr je zamčený.':'Pokud je cílový měsíc obsazený, fotky se prohodí. Jejich úpravy putují s nimi.'}}</p><div class="d-flex gap-2"><button class="btn btn-outline-green" @click="conflict=null">Zpět</button><button class="btn btn-green" v-if="!conflict.from.locked" @click="movePhoto">Přesunout nebo prohodit</button></div></section></div>
+<dialog v-if="editorDraft && chosen" ref="cropDialog" class="crop-editor" aria-labelledby="cropEditorTitle" @close="closeEditor" @cancel="cancelEditor">
+  <div class="crop-toolbar" :inert="toneCopy">
+    <div><h2 id="cropEditorTitle">{{current.name}}</h2><div class="micro muted crop-subtitle">{{ratioLabel(editorCrop)}} · {{pixelLabel(editorCrop)}}</div></div>
+    <div class="history-actions" role="group" aria-label="Historie úprav">
+      <button class="btn btn-sm btn-outline-light" aria-label="Zpět" title="Zpět" :disabled="!canUndo" @click="undoEditor"><svg class="editor-icon" aria-hidden="true"><use href="#icon-undo"/></svg></button>
+      <button class="btn btn-sm btn-outline-light" aria-label="Znovu" title="Znovu" :disabled="!canRedo" @click="redoEditor"><svg class="editor-icon" aria-hidden="true"><use href="#icon-redo"/></svg></button>
+    </div>
+    <div class="crop-commit"><button class="btn btn-sm btn-outline-light" aria-label="Zavřít bez uložení" title="Zavřít bez uložení" @click="$refs.cropDialog.close()"><svg class="editor-icon" aria-hidden="true"><use href="#icon-close"/></svg></button><button class="btn btn-sm btn-light" :disabled="editorComparison || (editorDraft.ratio==='custom' && !customValid)" @click="saveEditor">Hotovo</button></div>
+  </div>
+  <div class="crop-workspace" :inert="toneCopy">
+    <div ref="editorStage" class="crop-stage" tabindex="0" aria-label="Plocha ořezu. Šipky posouvají, plus a minus přibližují, Shift se šipkami otáčí."
+      :data-mode="editorComparison?'compare':editorMode" @pointerdown="editorPointerDown" @pointermove="editorPointerMove"
+      @pointerup="editorPointerUp" @pointercancel="editorPointerUp" @lostpointercapture="editorPointerUp"
+      @wheel.prevent="editorWheel" @keydown="editorKey">
+      <div ref="editorFrame" class="crop" :style="cropBoxStyle(editorCrop)">
+        <div class="crop-content" :style="cropTransform(editorCrop)"><img :src="chosen.src" :alt="chosen.name" :style="[imageCropStyle(editorCrop),editorTone && {filter:'url(#editor-tone)'}]"></div>
+        <div class="crop-border" aria-hidden="true"></div>
+        <img v-if="clipping && toneDiagnostics?.overlay" class="clipping-layer" :src="toneDiagnostics.overlay" alt="">
+        <div v-if="levelGuide && (editorTool==='level' || editorMode==='level')" class="level-grid" aria-hidden="true"></div>
+        <div v-if="guide" class="guides" aria-hidden="true"></div>
+      </div>
+      <svg v-if="levelPoints" class="level-line" aria-hidden="true">
+        <line :x1="levelPoints.start.x" :y1="levelPoints.start.y" :x2="levelPoints.end.x" :y2="levelPoints.end.y" />
+        <circle :cx="levelPoints.start.x" :cy="levelPoints.start.y" r="4" />
+      </svg>
+    </div>
+  </div>
+  <div class="crop-info" v-if="editorWarning || editorMode==='level'"><span v-if="editorMode==='level'" class="mini" role="status">{{levelPoints?'Označte druhý bod.':'Označte dva body na čáře.'}}</span><span v-else class="mini crop-warning">{{editorWarning}}</span></div>
+  <aside v-if="editorTool" class="editor-flyout" :inert="toneCopy" aria-label="Nastavení nástroje">
+    <template v-if="editorTool==='crop'">
+      <div>
+        <h3 class="mb-1">Poměr stran</h3>
+        <div class="d-flex gap-1 flex-wrap">
+          <button v-for="fmt in formats" :key="fmt.id" class="btn btn-sm btn-outline-green" :class="{active:editorDraft.ratio===fmt.id}" :aria-pressed="editorDraft.ratio===fmt.id" @click="setEditorRatio(fmt.id)">{{fmt.label}}</button>
+        </div>
+        <form v-if="editorDraft.ratio==='custom'" class="mt-2" @submit.prevent="applyCustom">
+          <div class="d-flex gap-2 align-items-end">
+            <label class="mini">Šířka<input type="number" min="1" max="1000" step="1" class="form-control form-control-sm" v-model.number="customInput.width" @change="applyCustom"></label>
+            <label class="mini">Výška<input type="number" min="1" max="1000" step="1" class="form-control form-control-sm" v-model.number="customInput.height" @change="applyCustom"></label>
+            <button type="submit" class="btn btn-sm btn-outline-green" :disabled="!customValid">Nastavit</button>
+          </div>
+          <p v-if="!customValid" class="text-danger mini my-1" role="status">Použijte celá čísla 1 až 1000 a poměr mezi 1:10 a 10:1.</p>
+        </form>
+      </div>
+      <div>
+        <h3 class="mb-1">Kompozice</h3>
+        <div class="d-flex gap-1 flex-wrap">
+          <button class="btn btn-sm btn-outline-green" :class="{active:!editorComparison}" :aria-pressed="!editorComparison" @click="editorComparison=false">Vlastní ořez</button>
+          <button class="btn btn-sm btn-outline-green" :class="{active:editorComparison}" :aria-pressed="editorComparison" @click="editorComparison=true">Doporučený ořez</button>
+          <button class="btn btn-sm btn-outline-green" :aria-pressed="guide" @click="guide=!guide">Mřížka zlatého řezu</button>
+        </div>
+        <p v-if="editorComparison" class="mini muted my-2">{{relevantFaceCount?'Návrh bere v úvahu zjištěné tváře a zlatý řez.':'Nabízí se středový ořez. Po analýze lze zohlednit tváře.'}}</p>
+        <button v-if="editorComparison" class="btn btn-sm btn-green" @click="applyEditorSuggestion">Použít doporučení</button>
+      </div>
+    </template>
+    <template v-else-if="editorTool==='level'">
+        <div>
+          <h3 class="mb-1">Horizont a ovládání</h3>
+          <div class="d-flex gap-1 flex-wrap">
+            <button class="btn btn-sm btn-outline-green" :aria-pressed="editorMode==='pan'" @click="selectEditorMode('pan')">Posouvat</button>
+            <button class="btn btn-sm btn-outline-green" :aria-pressed="editorMode==='rotate'" @click="selectEditorMode('rotate')">Otáčet tažením</button>
+            <button class="btn btn-sm btn-outline-green" :aria-pressed="editorMode==='level'" @click="selectEditorMode('level')">Vyznačit horizont</button>
+            <button class="btn btn-sm btn-outline-green" :aria-pressed="levelGuide" @click="levelGuide=!levelGuide">Vodorovná mřížka</button>
+            <button v-if="measuredAngle!==null" class="btn btn-sm btn-outline-green" @click="quickLevel">Srovnat podle analýzy</button>
+            <button class="btn btn-sm btn-outline-green" @click="editorDraft.angle=0">Vynulovat náklon</button>
+          </div>
+          <p v-if="editorMode==='level'" class="mini muted mb-0 mt-2" role="status">{{levelPoints?'Označte druhý bod na stejné vodorovné linii.':'Označte dva body na čáře, která má být vodorovná.'}}</p>
+          <details class="mt-2 mini"><summary>Myš, klávesnice a dotyk</summary><p class="mb-0 mt-1">Tažením posouváte, kolečkem měníte zoom. Shift při tažení nebo kolečku otáčí. Na ploše použijte také šipky, + a − nebo Shift se šipkami. Jedním prstem posouváte. Dvěma prsty můžete posouvat, měnit zoom i otáčet.</p></details>
+        </div>
+        <div class="checks">
+          <label class="check crop-control"><span class="settings-label">Vodorovně <strong>{{Math.round(editorDraft.x)}} %</strong></span><input class="crop-range" type="range" min="0" max="100" v-model.number="editorDraft.x"></label>
+          <label class="check crop-control"><span class="settings-label">Svisle <strong>{{Math.round(editorDraft.y)}} %</strong></span><input class="crop-range" type="range" min="0" max="100" v-model.number="editorDraft.y"></label>
+          <label class="check crop-control"><span class="settings-label">Přiblížení <strong>{{Math.round(editorDraft.magnification*100)}} %</strong></span><input class="crop-range" type="range" min="1" max="3" step=".01" v-model.number="editorDraft.magnification"></label>
+          <label class="check crop-control"><span class="settings-label">Natočení <strong>{{editorDraft.angle}}°</strong></span><input class="crop-range" type="range" min="-180" max="180" step=".1" v-model.number="editorDraft.angle"></label>
+        </div>
+    </template>
+    <template v-else>
+      <div class="toolbar"><h3>{{editorTool==='tone'?'Světlo a kontrast':'Tónová křivka'}}</h3><button class="btn btn-sm btn-outline-green" :aria-pressed="clipping" @click="clipping=!clipping">Přepaly a stíny</button></div>
+      <div class="tone-overview">
+        <div>
+          <svg class="tone-histogram" viewBox="0 0 126 42" role="img" aria-label="Histogram jasu ve výřezu" preserveAspectRatio="none"><path :d="histogramPath"/></svg>
+          <div v-if="toneDiagnostics" class="clip-labels"><span class="clip-key" style="--clip:#5f9dff">Stíny {{percentage(toneDiagnostics.shadows)}}</span><span class="clip-key" style="--clip:#ff7474">Přepaly {{percentage(toneDiagnostics.highlights)}}</span></div>
+        </div>
+        <template v-if="editorTool==='tone'">
+        <div class="checks">
+          <label class="check crop-control"><span class="settings-label">Světlo <strong>{{editorDraft.brightness}}</strong></span><input class="crop-range" type="range" min="-100" max="100" v-model.number="editorDraft.brightness" @input="toneBefore=false"></label>
+          <label class="check crop-control"><span class="settings-label">Kontrast <strong>{{editorDraft.contrast}}</strong></span><input class="crop-range" type="range" min="-100" max="100" v-model.number="editorDraft.contrast" @input="toneBefore=false"></label>
+        </div>
+        </template>
+        <div v-else class="curve-row">
+          <svg class="tone-plot" viewBox="0 0 100 100" aria-label="Tónová křivka" role="img">
+            <path class="plot-grid" d="M25 0v100M50 0v100M75 0v100M0 25h100M0 50h100M0 75h100"/>
+            <path class="curve-baseline" d="M0 100 100 0"/>
+            <polyline class="curve-current" :points="curveLine"/>
+            <circle v-for="i in [0,1,2]" :key="i" :cx="curveCoordinates[i+1][0]" :cy="curveCoordinates[i+1][1]" r="4"
+              @pointerdown="curvePointerDown($event,i)" @pointermove="curvePointerMove" @pointerup="endCurveDrag" @pointercancel="endCurveDrag" @lostpointercapture="endCurveDrag"/>
+          </svg>
+          <div class="curve-sliders">
+          <label v-for="(label,i) in ['Stíny','Střední tóny','Světla']" :key="label" class="crop-control mini mt-1"><span class="settings-label">{{label}} <strong>{{editorDraft.curve[i]}} %</strong></span><input class="crop-range" type="range" min="0" max="100" :value="editorDraft.curve[i]" @input="setCurvePoint(i,Number($event.target.value))"></label>
+          </div>
+        </div>
+      </div>
+      <div class="d-flex gap-1 flex-wrap">
+        <button class="btn btn-sm btn-outline-green" @click="resetTone">Reset tónů</button>
+        <button class="btn btn-sm btn-outline-green" :disabled="!toneCopyMonths.length" @click="beginToneCopy">{{toneTargets.length?'Použít úpravy i jinde ('+toneTargets.length+')':'Použít úpravy i jinde…'}}</button>
+      </div>
+    </template>
+  </aside>
+  <div class="toolstrip" role="group" aria-label="Nástroje pro fotku" :inert="toneCopy">
+    <button v-for="tool in editorTools" :key="tool.id" class="btn btn-sm btn-outline-light" :class="{active:editorTool===tool.id}" :aria-pressed="editorTool===tool.id" @click="setEditorTool(tool.id)"><svg class="editor-icon" aria-hidden="true"><use :href="'#icon-'+tool.icon"/></svg>{{tool.name}}</button>
+    <button class="btn btn-sm btn-outline-light" :aria-pressed="toneBefore" aria-label="Porovnat původní a upravené tóny" @click="toneBefore=!toneBefore"><svg class="editor-icon" aria-hidden="true"><use href="#icon-compare"/></svg>Před/po</button>
+  </div>
+  <div v-if="toneCopy" class="editor-copy-layer" @click.self="toneCopy=false">
+    <section class="editor-copy-box" role="dialog" aria-modal="true" aria-labelledby="copyToneTitle">
+      <h2 id="copyToneTitle">Použít úpravy i jinde</h2>
+      <p class="mini muted mb-2">Přenese se světlo, kontrast a křivka. Každá fotka si zachová ořez a natočení.</p>
+      <div class="copy-months"><label v-for="{month,i} in toneCopyMonths" :key="month.name"><input type="checkbox" class="form-check-input m-0" :value="i" v-model="tonePickerTargets">{{month.name}}</label></div>
+      <div class="d-flex gap-2 justify-content-end"><button class="btn btn-sm btn-outline-green" ref="copyCancel" @click="toneCopy=false">Zrušit</button><button class="btn btn-sm btn-green" @click="finishToneCopy">{{tonePickerTargets.length?'Vybrat měsíce ('+tonePickerTargets.length+')':'Zrušit výběr měsíců'}}</button></div>
+      <p class="micro muted mt-2 mb-0">Úpravy se přenesou po potvrzení tlačítkem Hotovo.</p>
+    </section>
+  </div>
+</dialog>
+<div v-if="exportSummary" class="scrim" @click.self="exportSummary=false"><section class="sheet dialog" role="dialog" aria-modal="true" aria-labelledby="exportTitle"><h2 id="exportTitle">Export fotek pro tisk</h2><p class="mt-2 muted">ZIP bude obsahovat 12 oříznutých JPEGů z originálů pod názvy 01.jpg až 12.jpg.</p><p v-if="printWarnings" class="alert alert-warning">{{printWarnings}} z 12 fotek má upozornění. Rozlišení zůstane podle skutečného ořezu.</p><div class="d-flex gap-2"><button class="btn btn-outline-green" @click="exportSummary=false">Zpět</button><button class="btn btn-green" @click="downloadZip">Vytvořit ZIP</button></div></section></div>
+<div v-if="message" class="notice" role="status">{{message}}</div>
+</div>
+<script data-module-id="fotokalendar" src="./bridge.js"></script>
+<script type="module" src="./app.mjs"></script>
+</body></html>

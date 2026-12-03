@@ -1,5 +1,5 @@
 const vendor = new URL('./vendor/', import.meta.url);
-let faceModel;
+let faceModel,tensorEngine,motifModel;
 
 function loadScript(path) {
   return new Promise((resolve,reject) => {
@@ -11,11 +11,18 @@ function loadScript(path) {
   });
 }
 
-function getFaceModel() {
-  faceModel ??= (async () => {
+function getTensorEngine() {
+  tensorEngine ??= (async ()=>{
     await loadScript('tf/tf.min.js');
     await tf.setBackend('cpu');
     await tf.ready();
+  })();
+  return tensorEngine;
+}
+
+function getFaceModel() {
+  faceModel ??= (async () => {
+    await getTensorEngine();
     await loadScript('tf/face-detection.min.js');
     await loadScript('tf/face-landmarks-detection.min.js');
     return faceLandmarksDetection.createDetector(faceLandmarksDetection.SupportedModels.MediaPipeFaceMesh, {
@@ -81,28 +88,36 @@ export function loadImage(src) {
   return image.decode().then(() => image);
 }
 
-export async function inspectPhoto(image, file) {
-  const small = canvasFor(image, 256);
-  const stats = imageStats(small);
-  const month = await captureMonth(file);
-  let faces = [];
-  let faceError = false;
-  try {
-    faces = await inspectFaces(canvasFor(image, 1100));
-  } catch (error) {
-    faceError = true;
-    console.warn('Model tváří se nepodařilo použít.', error);
-  }
-  return {stats, month, faces, faceError};
+async function classifyMotifs(canvas) {
+  motifModel ??= (async ()=>{
+    await getTensorEngine();
+    await loadScript('tf/mobilenet.min.js');
+    return mobilenet.load({
+      version:1,alpha:.25,inputRange:[-1,1],
+      modelUrl:new URL('tf/motif/model.json',vendor).href,
+    });
+  })();
+  const model=await motifModel;
+  return model.classify(canvas,12);
 }
 
-async function captureMonth(file) {
+export async function inspectPhoto(image) {
+  const small=canvasFor(image,256);
+  const stats=imageStats(small);
+  let faces=[],labels=[],faceError=false,motifError=false;
   try {
-    const date = await globalThis.exifr?.parse(file, ['DateTimeOriginal','CreateDate']);
-    return (date?.DateTimeOriginal || date?.CreateDate)?.getMonth() ?? null;
-  } catch {
-    return null;
+    faces=await inspectFaces(canvasFor(image,1100));
+  } catch (error) {
+    faceError=true;
+    console.warn('Model tváří se nepodařilo použít.',error);
   }
+  try {
+    labels=await classifyMotifs(small);
+  } catch(error) {
+    motifError=true;
+    console.warn('Model motivů se nepodařilo použít.',error);
+  }
+  return {stats,labels,faces,faceError,motifError};
 }
 
 function imageStats(canvas, inspectLines=true) {
@@ -157,22 +172,57 @@ function horizon(luma,w,h){
   return best.score>=.71 ? best.angle : null;
 }
 
-export const themes=[
-  {snow:1,cool:.6},{snow:1,cool:.4},{green:.45,warm:.3},{pink:1,green:.5},
-  {green:1,pink:.4},{green:.8,cool:.4},{cool:1,green:.25},{warm:1,green:.2},
-  {warm:.65,red:.5},{warm:1,red:.25},{warm:.47,cool:.15},{snow:.4,red:1}
+export const defaultMotifs=[
+  ['Sníh','Zimní modř'],['Zimní hry','Sníh'],['Jarní procházka','Zeleň'],
+  ['Květy','Jarní světlo'],['Květy','Louka'],['Louka','U vody'],
+  ['U vody','Letní slunce'],['Teplé barvy','Letní slunce'],['Jablka','Teplé barvy'],
+  ['Barevné listí','Podzimní les','Teplé barvy','Dýně'],['Podzimní les','Mlha'],
+  ['Vánoční světla','Sníh'],
 ];
 
-export function seasonScore(photo, month) {
-  const analysis=photo.analysis;
-  const palette=Object.entries(themes[month]).reduce((score,[name,weight])=>score + (analysis?.stats.colors[name] || 0)*weight,0);
-  const tag=photo.preferredMonth;
-  if(tag===month) return 52 + palette*10;
-  if(tag!==null && tag!==undefined) return -28+palette*10;
-  if(analysis?.month===null || analysis?.month===undefined) return palette*36;
-  const diff=Math.abs(analysis.month-month);
-  const distance=Math.min(diff,12-diff);
-  return 16-Math.min(distance,4)*5+palette*36;
+const motifRules={
+  'snih':[/snow|ski|slope|sled|mitten|alp|snowmobile/,['snow','cool']],
+  'zimni modr':[/snow|ski|frozen|ice/,['cool','snow']],
+  'zimni hry':[/sled|ski|snowmobile|snowplow|mitten/,['snow']],
+  'jarni prochazka':[/path|park|forest|valley|garden/,['green']],
+  'zelen':[/grass|forest|garden|leaf|plant/,['green']],
+  'kvety':[/daisy|flower|orchid|pot|bouquet/,['pink','green']],
+  'jarni svetlo':[/daisy|flower|garden/,['pink','green']],
+  'louka':[/grass|hay|field|daisy|valley/,['green']],
+  'u vody':[/seashore|lakeside|beach|water|boat|paddle|pool|snorkel|swimming/,['cool']],
+  'letni slunce':[/beach|seashore|sunglass|lakeside|umbrella|sand/,['warm','cool']],
+  'teple barvy':[/hay|sun|field/,['warm','red']],
+  'jablka':[/apple|pomegranate|orange|fruit/,['red','warm']],
+  'barevne listi':[/leaf|forest|acorn|mushroom/,['warm','red']],
+  'podzimni les':[/forest|leaf|acorn|mushroom|bolete|valley/,['warm','green']],
+  'dyne':[/pumpkin|squash|gourd|butternut|acorn squash/,['warm']],
+  'mlha':[/fog|mist|valley|alp|seashore/,['cool']],
+  'vanocni svetla':[/christmas|candle|ornament|lampshade|tree|spotlight/,['red','warm']],
+};
+
+export const normalizeMotif=value=>String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+
+export function motifScore(photo,motifs) {
+  if(!motifs.length)return 0;
+  const labels=photo.analysis?.labels || [];
+  const colors=photo.analysis?.stats.colors || {};
+  const tags=new Set((photo.tags || []).map(normalizeMotif));
+  let best=0;
+  for(const name of motifs){
+    const motif=normalizeMotif(name);
+    if(tags.has(motif)){best=Math.max(best,60);continue}
+    const rule=motifRules[motif];
+    let content=0,palette=0;
+    for(const label of labels){
+      const labelName=normalizeMotif(label.className);
+      if(rule?.[0].test(labelName) || labelName.split(',').some(text=>text.trim()===motif)){
+        content=Math.max(content,Math.min(1,Math.sqrt(label.probability)));
+      }
+    }
+    for(const color of rule?.[1] || [])palette=Math.max(palette,colors[color]||0);
+    best=Math.max(best,content*39+palette*22);
+  }
+  return best;
 }
 
 export function relevantFaces(photo) {
@@ -288,19 +338,55 @@ function applyTone(ctx,width,height,settings) {
   }
 }
 
+function drawCrop(image,photo,settings,maxSide=Infinity) {
+  const {zoom,left,top,cropWidth,cropHeight,outWidth,outHeight}=geometry(photo,settings);
+  const factor=Math.min(1,maxSide/Math.max(outWidth,outHeight));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(outWidth*factor));
+  canvas.height=Math.max(1,Math.round(outHeight*factor));
+  const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:Number.isFinite(maxSide)});
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.imageSmoothingQuality='high';
+  ctx.translate(canvas.width/2,canvas.height/2);
+  ctx.rotate(settings.angle*Math.PI/180);
+  ctx.scale(zoom*canvas.width/cropWidth,zoom*canvas.height/cropHeight);
+  ctx.drawImage(image,-left-cropWidth/2,-top-cropHeight/2);
+  return {ctx,canvas};
+}
+
+export function inspectTones(image,photo,settings,markClipping) {
+  const {ctx,canvas}=drawCrop(image,photo,settings,224);
+  const {width,height}=canvas;
+  const table=toneTable(settings);
+  const {data}=ctx.getImageData(0,0,width,height);
+  const bins=new Uint32Array(64);
+  let highlights=0,shadows=0;
+  const mask=markClipping?ctx.createImageData(width,height):null;
+  for(let i=0;i<data.length;i+=4){
+    const r=table?.[data[i]]??data[i],g=table?.[data[i+1]]??data[i+1],b=table?.[data[i+2]]??data[i+2];
+    bins[Math.min(63,Math.floor((r*.2126+g*.7152+b*.0722)/4))]++;
+    if(Math.min(r,g,b)<=2 && Math.max(r,g,b)<=3){
+      shadows++;
+      if(mask)mask.data.set([42,121,255,190],i);
+    }else if(Math.max(r,g,b)>=254){
+      highlights++;
+      if(mask)mask.data.set([255,53,53,185],i);
+    }
+  }
+  let overlay=null;
+  if(mask){
+    const layer=document.createElement('canvas');
+    layer.width=width;layer.height=height;
+    layer.getContext('2d').putImageData(mask,0,0);
+    overlay=layer.toDataURL();
+  }
+  return {bins:[...bins],highlights:highlights/(width*height),shadows:shadows/(width*height),overlay};
+}
+
 export async function jpegCrop(photo, settings) {
   const image=await loadImage(photo.src);
-  const {zoom,left,top,cropWidth,cropHeight,outWidth,outHeight}=geometry(photo,settings);
-  const canvas=document.createElement('canvas');
-  canvas.width=outWidth;canvas.height=outHeight;
-  const ctx=canvas.getContext('2d',{alpha:false});
-  ctx.fillStyle='#fff';ctx.fillRect(0,0,outWidth,outHeight);
-  ctx.imageSmoothingQuality='high';
-  ctx.translate(outWidth/2,outHeight/2);
-  ctx.rotate(settings.angle*Math.PI/180);
-  ctx.scale(zoom*outWidth/cropWidth,zoom*outHeight/cropHeight);
-  ctx.drawImage(image,-left-cropWidth/2,-top-cropHeight/2);
-  applyTone(ctx,outWidth,outHeight,settings);
+  const {ctx,canvas}=drawCrop(image,photo,settings);
+  applyTone(ctx,canvas.width,canvas.height,settings);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
     canvas.width=canvas.height=1;
     if(blob?.type==='image/jpeg')resolve(blob);
