@@ -223,14 +223,37 @@ export function zoomFor(ratio, angle) {
   return Math.cos(radians)+Math.sin(radians)*Math.max(ratio,1/ratio);
 }
 
-export function geometry(photo, {ratio, x, y, angle}) {
+const cropFormats = Object.freeze({portrait:[2,3], portrait45:[4,5], square:[1,1]});
+
+export function cropAspect(crop) {
+  return crop.ratio==='custom'
+    ? [crop.customWidth,crop.customHeight]
+    : cropFormats[crop.ratio] || cropFormats.portrait;
+}
+
+export function validCropAspect(width,height) {
+  if(![width,height].every(value=>Number.isInteger(value) && value>=1 && value<=1000))return false;
+  return width/height>=.1 && width/height<=10;
+}
+
+function divisor(a,b) {
+  while(b)[a,b]=[b,a%b];
+  return a;
+}
+
+export function geometry(photo, {aspect:[width,height], x, y, angle, magnification=1}) {
+  const ratio=width/height;
   const zoom=zoomFor(ratio,angle);
-  const cropWidth=Math.min(photo.width,photo.height*ratio);
+  const cropWidth=Math.min(photo.width,photo.height*ratio)/magnification;
   const cropHeight=cropWidth/ratio;
-  const unit=Math.max(1, Math.floor(cropWidth/zoom/(ratio===1?1:2)));
+  const gcd=divisor(width,height);
+  const unitWidth=width/gcd,unitHeight=height/gcd;
+  const units=Math.floor(Math.min(cropWidth/zoom/unitWidth,cropHeight/zoom/unitHeight)+1e-8);
+  const outWidth=units ? units*unitWidth : Math.max(1,Math.floor(cropWidth/zoom));
+  const outHeight=units ? units*unitHeight : Math.max(1,Math.floor(cropHeight/zoom));
   return {zoom,cropWidth,cropHeight,
     left:(photo.width-cropWidth)*x/100,top:(photo.height-cropHeight)*y/100,
-    outWidth:unit*(ratio===1?1:2),outHeight:unit*(ratio===1?1:3)};
+    outWidth,outHeight};
 }
 
 export async function jpegCrop(photo, settings) {
