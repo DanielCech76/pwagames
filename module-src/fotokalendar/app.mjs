@@ -1,10 +1,19 @@
-import {assign, canvasFor, cropAspect, geometry, inspectPhoto, jpegCrop, loadImage, qualityScore, relevantFaces, seasonScore, suggestCrop, validCropAspect} from './engine.mjs';
+import {assign, canvasFor, cropAspect, geometry, inspectPhoto, jpegCrop, loadImage, neutralCurve, qualityScore, relevantFaces, seasonScore, suggestCrop, toneTable, validCropAspect} from './engine.mjs';
 
 const names=['Leden','Únor','Březen','Duben','Květen','Červen','Červenec','Srpen','Září','Říjen','Listopad','Prosinec'];
 const motives=['Sníh a zimní modř','Zimní hry','První jarní procházky','Květy a jarní světlo','Rozkvetlá louka','Začátek léta','Voda a slunce','Zlaté letní světlo','Jablka a sklizeň','Zlaté listí a teplé barvy','Mlha a klidné barvy','Vánoční světla'];
 const locale=new Intl.NumberFormat('cs-CZ');
 const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
+const angleDelta=angle=>((angle+180)%360+360)%360-180;
+const degrees=angle=>angle*180/Math.PI;
+const defaultTone=()=>({brightness:0,contrast:0,curve:[...neutralCurve]});
+const editableFields=['ratio','customWidth','customHeight','x','y','angle','magnification','brightness','contrast','curve'];
+
+function pinchPose([a,b]) {
+  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,
+    distance:Math.hypot(b.x-a.x,b.y-a.y),angle:degrees(Math.atan2(b.y-a.y,b.x-a.x))};
+}
 
 async function fingerprint(file) {
   const bytes=await file.arrayBuffer();
@@ -36,9 +45,11 @@ const app=Vue.createApp({
       message:'',timer:null,busy:false,progress:0,progressLabel:'',exporting:false,exportProgress:'',failure:'',
       print:{w:20,portrait45:20,square:21,custom:20,ppi:300},
       editorDraft:null,editorComparison:false,customInput:{width:3,height:4},
+      editorPointers:new Map(),editorMode:'pan',levelPoints:null,levelGuide:true,
+      curveDrag:null,toneBefore:false,curveVisible:false,
       tabs:[{id:'import',label:'Fotografie'},{id:'calendar',label:'Výběr pro kalendář'},{id:'print',label:'Kontrola tisku'}],
       formats:[{id:'portrait',label:'2:3 na výšku'},{id:'portrait45',label:'4:5 na výšku'},{id:'square',label:'1:1 čtverec'},{id:'custom',label:'Vlastní'}],
-      months:names.map((name,i)=>({name,motive:motives[i],photo:null,locked:false,reviewed:false,ratio:'portrait',customWidth:3,customHeight:4,x:50,y:50,angle:0,magnification:1})),
+      months:names.map((name,i)=>({name,motive:motives[i],photo:null,locked:false,reviewed:false,ratio:'portrait',customWidth:3,customHeight:4,x:50,y:50,angle:0,magnification:1,...defaultTone()})),
     };
   },
   computed:{
@@ -73,13 +84,23 @@ const app=Vue.createApp({
     editorSuggestion(){
       if(!this.editorDraft)return null;
       const crop=selectCrop(this.chosen,this.editorDraft);
-      const measured=this.chosen.analysis?.stats.angle;
+      const measured=this.measuredAngle;
       const suggestion={...this.editorDraft,x:crop.x,y:crop.y,angle:0,magnification:1};
-      if(measured && !this.faceCropWarning({...suggestion,angle:-measured},this.chosen))suggestion.angle=-measured;
+      if(measured && !this.faceCropWarning({...suggestion,angle:measured},this.chosen))suggestion.angle=measured;
       return suggestion;
     },
     editorCrop(){return this.editorComparison?this.editorSuggestion:this.editorDraft},
     editorWarning(){return this.editorCrop && this.faceCropWarning(this.editorCrop,this.chosen)},
+    measuredAngle(){
+      const angle=this.chosen?.analysis?.stats.angle;
+      return Number.isFinite(angle)?-angle:null;
+    },
+    compactTone(){return this.filterValues(this.current)},
+    editorTone(){return this.toneBefore?null:this.filterValues(this.editorCrop)},
+    curveCoordinates(){
+      return [0,...this.editorDraft.curve,100].map((y,i)=>[i*25,100-y]);
+    },
+    curveLine(){return this.curveCoordinates.map(p=>p.join(',')).join(' ')},
   },
   methods:{
     backToCollection(){window.ArcadeHost.back()},
@@ -131,6 +152,7 @@ const app=Vue.createApp({
       month.photo=photo?.id || null;
       month.angle=0;
       month.magnification=1;
+      Object.assign(month,defaultTone());
       month.reviewed=false;
       if(photo)month.ratio=formatFor(photo,month);
       const crop=photo?selectCrop(photo,month):{x:50,y:50};
@@ -148,7 +170,11 @@ const app=Vue.createApp({
       this.resetCrop(this.current);
     },
     openEditor(format=this.current.ratio){
-      this.editorDraft={...this.current};
+      this.editorDraft={...this.current,curve:[...this.current.curve]};
+      this.editorMode='pan';
+      this.toneBefore=false;
+      this.curveVisible=false;
+      this.levelPoints=null;
       this.customInput={width:this.current.customWidth,height:this.current.customHeight};
       this.editorComparison=false;
       this.setEditorRatio(format);
@@ -175,9 +201,11 @@ const app=Vue.createApp({
         if(!this.customValid)return;
         this.applyCustom();
       }
-      const {ratio,customWidth,customHeight,x,y,angle,magnification}=this.editorDraft;
-      if(['ratio','customWidth','customHeight','x','y','angle','magnification'].some(key=>this.current[key]!==this.editorDraft[key])){
-        Object.assign(this.current,{ratio,customWidth,customHeight,x,y,angle,magnification,reviewed:false});
+      if(editableFields.some(key=>key==='curve'
+        ? this.current.curve.some((value,i)=>value!==this.editorDraft.curve[i])
+        : this.current[key]!==this.editorDraft[key])){
+        for(const key of editableFields)this.current[key]=this.editorDraft[key];
+        this.current.reviewed=false;
       }
       this.$refs.cropDialog.close();
     },
@@ -185,6 +213,9 @@ const app=Vue.createApp({
       this.editorDraft=null;
       this.editorComparison=false;
       this.dragging=null;
+      this.editorPointers.clear();
+      this.levelPoints=null;
+      this.curveDrag=null;
     },
     cropBoxStyle(crop){return {'--ratio':this.ratio(crop)}},
     cropTransform(crop){
@@ -224,27 +255,135 @@ const app=Vue.createApp({
       this.conflict=null;
       this.notify(replacement?'Fotka přesunuta a volný měsíc doplněn.':'Fotka přesunuta. Uvolněný měsíc čeká na výběr.');
     },
-    startDrag(event,crop=this.current){
-      if(event.button!==0 || (this.editorDraft && this.editorComparison))return;
-      this.dragging={x:event.clientX,y:event.clientY,startX:crop.x,startY:crop.y};
+    startDrag(event){
+      if(event.button!==0)return;
+      this.dragging={x:event.clientX,y:event.clientY};
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    moveCrop(event,crop=this.current){
+    moveCrop(event){
       if(!this.dragging)return;
-      const rect=event.currentTarget.getBoundingClientRect();
-      const p=this.chosen,{cropWidth,cropHeight,zoom}=geometry(p,this.settings(crop));
-      const overflowX=rect.width*(p.width/cropWidth-1),overflowY=rect.height*(p.height/cropHeight-1);
+      this.panBy(this.current,event.currentTarget.getBoundingClientRect(),
+        event.clientX-this.dragging.x,event.clientY-this.dragging.y);
+      this.dragging={x:event.clientX,y:event.clientY};
+    },
+    panBy(crop,rect,dx,dy){
+      const {cropWidth,cropHeight,zoom,spanX,spanY}=geometry(this.chosen,this.settings(crop));
       const angle=crop.angle*Math.PI/180;
-      const x=event.clientX-this.dragging.x,y=event.clientY-this.dragging.y;
-      const dx=x*Math.cos(angle)+y*Math.sin(angle);
-      const dy=-x*Math.sin(angle)+y*Math.cos(angle);
-      if(overflowX>0)crop.x=clamp(this.dragging.startX-dx*100/(overflowX*zoom),0,100);
-      if(overflowY>0)crop.y=clamp(this.dragging.startY-dy*100/(overflowY*zoom),0,100);
+      const x=dx*Math.cos(angle)+dy*Math.sin(angle);
+      const y=-dx*Math.sin(angle)+dy*Math.cos(angle);
+      if(spanX>0)crop.x=clamp(crop.x-x*cropWidth*100/(rect.width*zoom*spanX),0,100);
+      if(spanY>0)crop.y=clamp(crop.y-y*cropHeight*100/(rect.height*zoom*spanY),0,100);
       crop.reviewed=false;
+    },
+    zoomEditor(factor){
+      this.editorDraft.magnification=clamp(this.editorDraft.magnification*factor,1,3);
+    },
+    rotateEditor(delta){
+      const angle=angleDelta(this.editorDraft.angle+delta);
+      this.editorDraft.angle=Math.round(angle*10)/10;
+    },
+    selectEditorMode(mode){
+      this.levelPoints=null;
+      this.editorMode=mode;
+      this.$refs.editorStage?.focus({preventScroll:true});
+    },
+    stagePoint(event){
+      const {left,top}=this.$refs.editorStage.getBoundingClientRect();
+      return {x:event.clientX-left,y:event.clientY-top};
+    },
+    markHorizon(event){
+      const point=this.stagePoint(event);
+      if(!this.levelPoints){this.levelPoints={start:point,end:point};return}
+      const {start}=this.levelPoints;
+      if(Math.hypot(point.x-start.x,point.y-start.y)<12)return;
+      const angle=degrees(Math.atan2(point.y-start.y,point.x-start.x));
+      this.rotateEditor(-(((angle+90)%180+180)%180-90));
+      this.selectEditorMode('pan');
+    },
+    editorPointerDown(event){
+      if(this.editorComparison || event.button!==0 || this.editorPointers.size>=2)return;
+      if(this.editorMode==='level'){this.markHorizon(event);return}
+      this.editorPointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    editorPointerMove(event){
+      if(this.editorMode==='level' && this.levelPoints){
+        this.levelPoints.end=this.stagePoint(event);
+        return;
+      }
+      const previous=this.editorPointers.get(event.pointerId);
+      if(!previous || this.editorComparison)return;
+      const point={x:event.clientX,y:event.clientY};
+      const draft=this.editorDraft;
+      const rect=this.$refs.editorFrame.getBoundingClientRect();
+      if(this.editorPointers.size===2){
+        const before=pinchPose([...this.editorPointers.values()]);
+        this.editorPointers.set(event.pointerId,point);
+        const after=pinchPose([...this.editorPointers.values()]);
+        if(Math.min(before.distance,after.distance)>5){
+          this.zoomEditor(after.distance/before.distance);
+          this.rotateEditor(angleDelta(after.angle-before.angle));
+        }
+        this.panBy(draft,rect,after.x-before.x,after.y-before.y);
+        return;
+      }
+      this.editorPointers.set(event.pointerId,point);
+      const dx=point.x-previous.x,dy=point.y-previous.y;
+      if(this.editorMode==='rotate' || event.shiftKey)this.rotateEditor(dx*.35);
+      else this.panBy(draft,rect,dx,dy);
+    },
+    editorPointerUp(event){this.editorPointers.delete(event.pointerId)},
+    editorWheel(event){
+      if(this.editorComparison)return;
+      const delta=clamp((event.deltaY||event.deltaX)*(event.deltaMode===1?16:event.deltaMode===2?120:1),-180,180);
+      if(event.shiftKey)this.rotateEditor(-delta*.045);
+      else this.zoomEditor(Math.exp(-delta*.0018));
+    },
+    editorKey(event){
+      if(this.editorComparison || event.altKey || event.ctrlKey || event.metaKey)return;
+      const moves={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+      if(moves[event.key]){
+        const [x,y]=moves[event.key];
+        if(event.shiftKey)this.rotateEditor(x+y);
+        else this.panBy(this.editorDraft,this.$refs.editorFrame.getBoundingClientRect(),x*12,y*12);
+      }else if(['+','=','-','_'].includes(event.key)){
+        this.zoomEditor(['+','='].includes(event.key)?1.05:1/1.05);
+      }else return;
+      event.preventDefault();
+    },
+    quickLevel(){
+      if(this.measuredAngle!==null)this.editorDraft.angle=this.measuredAngle;
+    },
+    filterValues(crop){
+      if(!crop)return null;
+      const table=toneTable(crop);
+      return table?Array.from(table,n=>(n/255).toFixed(5)).join(' '):null;
+    },
+    setCurvePoint(i,value){
+      const curve=this.editorDraft.curve;
+      const min=curve[i-1]??0,max=curve[i+1]??100;
+      const next=[...curve];
+      next[i]=clamp(Math.round(value),min,max);
+      this.editorDraft.curve=next;
+      this.toneBefore=false;
+    },
+    curvePointerDown(event,i){
+      if(event.button!==0)return;
+      this.curveDrag={id:event.pointerId,index:i};
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    curvePointerMove(event){
+      if(this.curveDrag?.id!==event.pointerId)return;
+      const {top,height}=event.currentTarget.ownerSVGElement.getBoundingClientRect();
+      this.setCurvePoint(this.curveDrag.index,100-(event.clientY-top)*100/height);
+    },
+    resetTone(){
+      Object.assign(this.editorDraft,defaultTone());
+      this.toneBefore=false;
     },
     ratio(crop){const [w,h]=cropAspect(crop);return w/h},
     ratioLabel(crop){return cropAspect(crop).join(':')},
-    settings(crop){return {aspect:cropAspect(crop),x:crop.x,y:crop.y,angle:crop.angle,magnification:crop.magnification}},
+    settings(crop){return {aspect:cropAspect(crop),x:crop.x,y:crop.y,angle:crop.angle,magnification:crop.magnification,brightness:crop.brightness,contrast:crop.contrast,curve:crop.curve}},
     printWidth(crop){return this.print[crop.ratio==='portrait'?'w':crop.ratio]},
     pixelLabel(crop){
       const {outWidth,outHeight}=geometry(this.chosen,this.settings(crop));
