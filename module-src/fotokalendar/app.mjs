@@ -1,4 +1,4 @@
-import {assign, canvasFor, geometry, inspectPhoto, jpegCrop, loadImage, qualityScore, relevantFaces, seasonScore, suggestCrop, zoomFor} from './engine.mjs';
+import {assign, canvasFor, cropAspect, geometry, inspectPhoto, jpegCrop, loadImage, qualityScore, relevantFaces, seasonScore, suggestCrop, validCropAspect} from './engine.mjs';
 
 const names=['Leden','Únor','Březen','Duben','Květen','Červen','Červenec','Srpen','Září','Říjen','Listopad','Prosinec'];
 const motives=['Sníh a zimní modř','Zimní hry','První jarní procházky','Květy a jarní světlo','Rozkvetlá louka','Začátek léta','Voda a slunce','Zlaté letní světlo','Jablka a sklizeň','Zlaté listí a teplé barvy','Mlha a klidné barvy','Vánoční světla'];
@@ -16,12 +16,16 @@ async function fingerprint(file) {
 }
 
 function formatFor(photo, preferred) {
-  const other=preferred==='square'?'portrait':'square';
-  return selectCrop(photo,preferred).fits || !selectCrop(photo,other).fits ? preferred : other;
+  if(preferred.ratio==='custom' || selectCrop(photo,preferred).fits)return preferred.ratio;
+  for(const ratio of ['portrait45','square','portrait']){
+    if(selectCrop(photo,{ratio}).fits)return ratio;
+  }
+  return preferred.ratio;
 }
 
 function selectCrop(photo, format) {
-  return suggestCrop(photo,format==='square'?1:2/3);
+  const [width,height]=cropAspect(format);
+  return suggestCrop(photo,width/height);
 }
 
 const app=Vue.createApp({
@@ -30,10 +34,11 @@ const app=Vue.createApp({
       tab:'import',index:0,preferGaze:false,guide:false,gallery:false,query:'',manualPhoto:null,conflict:null,
       dragOver:false,dragging:null,uploads:[],importKeys:new Set(),exportSummary:false,
       message:'',timer:null,busy:false,progress:0,progressLabel:'',exporting:false,exportProgress:'',failure:'',
-      print:{w:20,square:21,ppi:300},
+      print:{w:20,portrait45:20,square:21,custom:20,ppi:300},
+      editorDraft:null,editorComparison:false,customInput:{width:3,height:4},
       tabs:[{id:'import',label:'Fotografie'},{id:'calendar',label:'Výběr pro kalendář'},{id:'print',label:'Kontrola tisku'}],
-      formats:[{id:'portrait',label:'2:3 na výšku'},{id:'square',label:'1:1 čtverec'}],
-      months:names.map((name,i)=>({name,motive:motives[i],photo:null,locked:false,reviewed:false,ratio:'portrait',x:50,y:50,angle:0})),
+      formats:[{id:'portrait',label:'2:3 na výšku'},{id:'portrait45',label:'4:5 na výšku'},{id:'square',label:'1:1 čtverec'},{id:'custom',label:'Vlastní'}],
+      months:names.map((name,i)=>({name,motive:motives[i],photo:null,locked:false,reviewed:false,ratio:'portrait',customWidth:3,customHeight:4,x:50,y:50,angle:0,magnification:1})),
     };
   },
   computed:{
@@ -63,10 +68,18 @@ const app=Vue.createApp({
       return [{title:'Oči a tváře',result:eyes},{title:'Sezónnost',result:photo.preferredMonth!==null?'Ruční označení · '+names[photo.preferredMonth]:month!==null?'Barvy a datum · '+names[month]:'Odhad podle barev'},{title:'Světlo a kontrast',result:light+' · '+contrast},{title:'Horizont',result:detected},{title:'Ostrost',result:stats.sharpness<12?'Méně detailů v náhledu':'Detaily patrné v náhledu'}];
     },
     cropWarning(){return this.chosen && this.faceCropWarning(this.current,this.chosen)},
-    cropStyle(){
-      const m=this.current;
-      return {objectPosition:m.x+'% '+m.y+'%',transform:'rotate('+m.angle+'deg) scale('+zoomFor(this.ratio(m),m.angle)+')'};
+    relevantFaceCount(){return this.chosen?relevantFaces(this.chosen).length:0},
+    customValid(){return validCropAspect(this.customInput.width,this.customInput.height)},
+    editorSuggestion(){
+      if(!this.editorDraft)return null;
+      const crop=selectCrop(this.chosen,this.editorDraft);
+      const measured=this.chosen.analysis?.stats.angle;
+      const suggestion={...this.editorDraft,x:crop.x,y:crop.y,angle:0,magnification:1};
+      if(measured && !this.faceCropWarning({...suggestion,angle:-measured},this.chosen))suggestion.angle=-measured;
+      return suggestion;
     },
+    editorCrop(){return this.editorComparison?this.editorSuggestion:this.editorDraft},
+    editorWarning(){return this.editorCrop && this.faceCropWarning(this.editorCrop,this.chosen)},
   },
   methods:{
     backToCollection(){window.ArcadeHost.back()},
@@ -117,20 +130,71 @@ const app=Vue.createApp({
     putPhoto(month,photo){
       month.photo=photo?.id || null;
       month.angle=0;
+      month.magnification=1;
       month.reviewed=false;
-      if(photo)month.ratio=formatFor(photo,month.ratio);
-      const crop=photo?selectCrop(photo,month.ratio):{x:50,y:50};
+      if(photo)month.ratio=formatFor(photo,month);
+      const crop=photo?selectCrop(photo,month):{x:50,y:50};
       month.x=crop.x;
       month.y=crop.y;
     },
-    applySuggestedCrop(){
-      const crop=selectCrop(this.chosen,this.current.ratio);
-      Object.assign(this.current,{x:crop.x,y:crop.y,angle:0,reviewed:false});
+    resetCrop(crop){
+      const suggested=selectCrop(this.chosen,crop);
+      Object.assign(crop,{x:suggested.x,y:suggested.y,angle:0,magnification:1,reviewed:false});
     },
     setRatio(value){
+      if(value==='custom'){this.openEditor('custom');return}
       if(this.current.ratio===value)return;
       this.current.ratio=value;
-      this.applySuggestedCrop();
+      this.resetCrop(this.current);
+    },
+    openEditor(format=this.current.ratio){
+      this.editorDraft={...this.current};
+      this.customInput={width:this.current.customWidth,height:this.current.customHeight};
+      this.editorComparison=false;
+      this.setEditorRatio(format);
+      this.$nextTick(()=>this.$refs.cropDialog?.showModal());
+    },
+    setEditorRatio(value){
+      if(this.editorDraft.ratio===value)return;
+      this.editorDraft.ratio=value;
+      this.resetCrop(this.editorDraft);
+    },
+    applyCustom(){
+      if(!this.customValid)return;
+      const {width,height}=this.customInput;
+      if(width===this.editorDraft.customWidth && height===this.editorDraft.customHeight)return;
+      Object.assign(this.editorDraft,{customWidth:width,customHeight:height});
+      this.resetCrop(this.editorDraft);
+    },
+    applyEditorSuggestion(){
+      Object.assign(this.editorDraft,this.editorSuggestion);
+      this.editorComparison=false;
+    },
+    saveEditor(){
+      if(this.editorDraft.ratio==='custom'){
+        if(!this.customValid)return;
+        this.applyCustom();
+      }
+      const {ratio,customWidth,customHeight,x,y,angle,magnification}=this.editorDraft;
+      if(['ratio','customWidth','customHeight','x','y','angle','magnification'].some(key=>this.current[key]!==this.editorDraft[key])){
+        Object.assign(this.current,{ratio,customWidth,customHeight,x,y,angle,magnification,reviewed:false});
+      }
+      this.$refs.cropDialog.close();
+    },
+    closeEditor(){
+      this.editorDraft=null;
+      this.editorComparison=false;
+      this.dragging=null;
+    },
+    cropBoxStyle(crop){return {'--ratio':this.ratio(crop)}},
+    cropTransform(crop){
+      const {zoom}=geometry(this.chosen,this.settings(crop));
+      return {transform:'rotate('+crop.angle+'deg) scale('+zoom+')'};
+    },
+    imageCropStyle(crop){
+      const {left,top,cropWidth,cropHeight}=geometry(this.chosen,this.settings(crop));
+      return {width:100*this.chosen.width/cropWidth+'%',height:100*this.chosen.height/cropHeight+'%',
+        left:-100*left/cropWidth+'%',top:-100*top/cropHeight+'%'};
     },
     openPhoto(photo){this.manualPhoto=photo},
     placeManual(index){
@@ -160,27 +224,38 @@ const app=Vue.createApp({
       this.conflict=null;
       this.notify(replacement?'Fotka přesunuta a volný měsíc doplněn.':'Fotka přesunuta. Uvolněný měsíc čeká na výběr.');
     },
-    startDrag(event){
-      this.dragging={x:event.clientX,y:event.clientY,startX:this.current.x,startY:this.current.y};
+    startDrag(event,crop=this.current){
+      if(event.button!==0 || (this.editorDraft && this.editorComparison))return;
+      this.dragging={x:event.clientX,y:event.clientY,startX:crop.x,startY:crop.y};
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    moveCrop(event){
+    moveCrop(event,crop=this.current){
       if(!this.dragging)return;
       const rect=event.currentTarget.getBoundingClientRect();
-      const p=this.chosen,r=this.ratio(this.current);
-      const cw=Math.min(p.width,p.height*r),ch=cw/r;
-      const overflowX=rect.width*(p.width/cw-1),overflowY=rect.height*(p.height/ch-1);
-      const factor=zoomFor(r,this.current.angle);
-      if(overflowX>0)this.current.x=clamp(this.dragging.startX-(event.clientX-this.dragging.x)*100/(overflowX*factor),0,100);
-      if(overflowY>0)this.current.y=clamp(this.dragging.startY-(event.clientY-this.dragging.y)*100/(overflowY*factor),0,100);
-      this.current.reviewed=false;
+      const p=this.chosen,{cropWidth,cropHeight,zoom}=geometry(p,this.settings(crop));
+      const overflowX=rect.width*(p.width/cropWidth-1),overflowY=rect.height*(p.height/cropHeight-1);
+      const angle=crop.angle*Math.PI/180;
+      const x=event.clientX-this.dragging.x,y=event.clientY-this.dragging.y;
+      const dx=x*Math.cos(angle)+y*Math.sin(angle);
+      const dy=-x*Math.sin(angle)+y*Math.cos(angle);
+      if(overflowX>0)crop.x=clamp(this.dragging.startX-dx*100/(overflowX*zoom),0,100);
+      if(overflowY>0)crop.y=clamp(this.dragging.startY-dy*100/(overflowY*zoom),0,100);
+      crop.reviewed=false;
     },
-    ratio(month){return month.ratio==='square'?1:2/3},
-    settings(month){return {ratio:this.ratio(month),x:month.x,y:month.y,angle:month.angle}},
+    ratio(crop){const [w,h]=cropAspect(crop);return w/h},
+    ratioLabel(crop){return cropAspect(crop).join(':')},
+    settings(crop){return {aspect:cropAspect(crop),x:crop.x,y:crop.y,angle:crop.angle,magnification:crop.magnification}},
+    printWidth(crop){return this.print[crop.ratio==='portrait'?'w':crop.ratio]},
+    pixelLabel(crop){
+      const {outWidth,outHeight}=geometry(this.chosen,this.settings(crop));
+      return locale.format(outWidth)+' × '+locale.format(outHeight)+' px';
+    },
     score(photo,index){
-      const fits=selectCrop(photo,'portrait').fits || selectCrop(photo,'square').fits;
-      const ratio=this.ratio(this.months[index]);
-      const printWidth=this.months[index].ratio==='square'?this.print.square:this.print.w;
+      const month=this.months[index];
+      const format={...month,ratio:formatFor(photo,month)};
+      const fits=selectCrop(photo,format).fits;
+      const ratio=this.ratio(format);
+      const printWidth=this.printWidth(format);
       const pixels=Math.min(photo.width,photo.height*ratio);
       const resolution=printWidth>0 ? pixels*2.54/printWidth : 300;
       const deficit=Math.max(0,(this.print.ppi||300)-resolution);
@@ -195,7 +270,7 @@ const app=Vue.createApp({
       if(!photo)return null;
       const {outWidth,outHeight}=geometry(photo,this.settings(month));
       const pixels=locale.format(outWidth)+' × '+locale.format(outHeight)+' px';
-      const cm=month.ratio==='square'?this.print.square:this.print.w;
+      const cm=this.printWidth(month);
       if(!(cm>0 && this.print.ppi>0))return {pixels,ppiLabel:'—',status:'Doplňte rozměry',level:'warn'};
       const ppi=Math.floor(outWidth*2.54/cm);
       const warnings=[];
@@ -301,7 +376,7 @@ const app=Vue.createApp({
       }
     },
     closeOverlay(event){
-      if(event.key!=='Escape')return;
+      if(event.key!=='Escape' || this.editorDraft)return;
       if(this.conflict){this.conflict=null;return}
       this.gallery=false;this.exportSummary=false;this.manualPhoto=null;
     },
