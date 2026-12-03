@@ -76,6 +76,25 @@
       "size": 7139964
     },
     {
+      "id": "fotokalendar",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "minCoreVersion": "2.1.0",
+      "maxCoreMajor": 2,
+      "dataSchema": 1,
+      "name": "Fotokalendář",
+      "description": "Výběr 12 rodinných fotek, ořez pro tisk a export po měsících do ZIPu. Všechny fotky zůstávají na zařízení.",
+      "icon": "📷",
+      "theme": "mint",
+      "permissions": [
+        "Výběr místních fotografií a stažení ZIPu"
+      ],
+      "fullscreen": false,
+      "manifest": "modules/fotokalendar/1.0.0/manifest.json",
+      "manifestSha256": "8975294eeec50be19503712c607c1306adbe257f88a778e045b459750f728c5b",
+      "size": 5871667
+    },
+    {
       "id": "kamera-objekty",
       "version": "1.4.0",
       "apiVersion": 1,
