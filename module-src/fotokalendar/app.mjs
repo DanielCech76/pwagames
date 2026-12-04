@@ -12,7 +12,8 @@ const toneFields=['brightness','contrast','curve'];
 const editableFields=['ratio','customWidth','customHeight','x','y','angle','magnification',...toneFields];
 const readFields=(source,keys)=>Object.fromEntries(keys.map(key=>[key,key==='curve'?[...source[key]]:source[key]]));
 const signature=snapshot=>JSON.stringify(snapshot);
-const assignmentFields=['photo','reviewed',...editableFields];
+const geometryFields=editableFields.filter(key=>!toneFields.includes(key));
+const assignmentFields=['photo','reviewed','originalCrop',...editableFields];
 const separateTags=value=>String(value).split(',').map(tag=>tag.trim().slice(0,55)).filter(Boolean);
 
 
@@ -52,12 +53,12 @@ const app=Vue.createApp({
       print:{w:20,portrait45:20,square:21,custom:20,ppi:300},
       editorDraft:null,editorComparison:false,customInput:{width:3,height:4},
       editorPointers:new Map(),editorMode:'pan',levelPoints:null,levelGuide:true,
-      curveDrag:null,toneBefore:false,editorTool:null,clipping:false,
+      curveDrag:null,editorTool:null,clipping:false,curvePoint:1,compareMode:false,compareSide:'after',comparePosition:50,tapCandidate:null,
       editorTools:[{id:'crop',name:'Ořez',icon:'crop'},{id:'level',name:'Horizont',icon:'level'},{id:'tone',name:'Světlo',icon:'sun'},{id:'curve',name:'Křivka',icon:'curve'}],
       editorImage:null,editorHistory:null,historyTimer:null,toneCopy:false,toneTargets:[],tonePickerTargets:[],
       tabs:[{id:'import',label:'Fotografie'},{id:'calendar',label:'Výběr pro kalendář'},{id:'print',label:'Kontrola tisku'}],
       formats:[{id:'portrait',label:'2:3 na výšku'},{id:'portrait45',label:'4:5 na výšku'},{id:'square',label:'1:1 čtverec'},{id:'custom',label:'Vlastní'}],
-      months:names.map((name,i)=>({name,motifs:[...defaultMotifs[i]],photo:null,locked:false,reviewed:false,ratio:'portrait',customWidth:3,customHeight:4,x:50,y:50,angle:0,magnification:1,...defaultTone()})),
+      months:names.map((name,i)=>({name,motifs:[...defaultMotifs[i]],photo:null,originalCrop:null,locked:false,reviewed:false,ratio:'portrait',customWidth:3,customHeight:4,x:50,y:50,angle:0,magnification:1,...defaultTone()})),
     };
   },
   computed:{
@@ -97,14 +98,23 @@ const app=Vue.createApp({
       if(measured && !this.faceCropWarning({...suggestion,angle:measured},this.chosen))suggestion.angle=measured;
       return suggestion;
     },
-    editorCrop(){return this.editorComparison?this.editorSuggestion:this.editorDraft},
+    beforeCrop(){return this.editorDraft ? this.editorDraft.originalCrop || readFields(this.current,geometryFields) : null},
+    compareGeometry(){
+      return !!this.beforeCrop && geometryFields.some(key=>this.beforeCrop[key]!==this.editorDraft[key]);
+    },
+    editorCrop(){
+      if(this.compareMode)return this.compareGeometry && this.compareSide==='before'?this.beforeCrop:this.editorDraft;
+      return this.editorComparison?this.editorSuggestion:this.editorDraft;
+    },
+    compareSplit(){return this.compareMode && !this.compareGeometry},
+    compareUnchanged(){return this.compareSplit && !this.filterValues(this.editorDraft)},
     editorWarning(){return this.editorCrop && this.faceCropWarning(this.editorCrop,this.chosen)},
     measuredAngle(){
       const angle=this.chosen?.analysis?.stats.angle;
       return Number.isFinite(angle)?-angle:null;
     },
     compactTone(){return this.filterValues(this.current)},
-    editorTone(){return this.toneBefore?null:this.filterValues(this.editorCrop)},
+    editorTone(){return this.compareMode && this.compareGeometry && this.compareSide==='before'?null:this.filterValues(this.editorCrop)},
     curveCoordinates(){
       return [0,...this.editorDraft.curve,100].map((y,i)=>[i*25,100-y]);
     },
@@ -114,9 +124,9 @@ const app=Vue.createApp({
     canUndo(){return this.pendingEdit || !!this.editorHistory?.past.length},
     canRedo(){return !this.pendingEdit && !!this.editorHistory?.future.length},
     toneDiagnostics(){
-      if(!this.editorCrop || !this.editorImage || (this.editorTool!=='tone' && this.editorTool!=='curve' && !this.clipping))return null;
+      if(this.compareMode || !this.editorCrop || !this.editorImage || (this.editorTool!=='tone' && this.editorTool!=='curve' && !this.clipping))return null;
       const settings=this.settings(this.editorCrop);
-      return inspectTones(this.editorImage,this.chosen,this.toneBefore?{...settings,...defaultTone()}:settings,this.clipping);
+      return inspectTones(this.editorImage,this.chosen,settings,this.clipping);
     },
     histogramPath(){
       const bins=this.toneDiagnostics?.bins;
@@ -250,6 +260,7 @@ const app=Vue.createApp({
       const crop=photo?selectCrop(photo,month):{x:50,y:50};
       month.x=crop.x;
       month.y=crop.y;
+      month.originalCrop=photo?readFields(month,geometryFields):null;
     },
     resetCrop(crop){
       const suggested=selectCrop(this.chosen,crop);
@@ -257,6 +268,8 @@ const app=Vue.createApp({
     },
     openEditor(format=this.current.ratio){
       this.editorDraft={...this.current,curve:[...this.current.curve]};
+      this.compareMode=false;
+      this.curvePoint=1;
       this.editorTool=null;
       this.clipping=false;
       this.toneCopy=false;
@@ -266,7 +279,6 @@ const app=Vue.createApp({
       this.levelGuide=true;
       this.guide=false;
       this.editorMode='pan';
-      this.toneBefore=false;
       this.levelPoints=null;
       this.customInput={width:this.current.customWidth,height:this.current.customHeight};
       this.editorComparison=false;
@@ -322,6 +334,8 @@ const app=Vue.createApp({
       this.editorImage=null;
       this.toneCopy=false;
       this.editorDraft=null;
+      this.compareMode=false;
+      this.tapCandidate=null;
       this.editorComparison=false;
       this.dragging=null;
       this.editorPointers.clear();
@@ -347,7 +361,6 @@ const app=Vue.createApp({
       this.customInput={width:snapshot.customWidth,height:snapshot.customHeight};
       this.editorComparison=false;
       this.levelPoints=null;
-      this.toneBefore=false;
     },
     undoEditor(){
       this.commitEditorHistory();
@@ -365,16 +378,24 @@ const app=Vue.createApp({
       this.restoreEditor(h.now);
     },
     setEditorTool(tool){
+      this.compareMode=false;
       this.editorTool=this.editorTool===tool?null:tool;
-      this.toneBefore=false;
       this.levelPoints=null;
       this.editorMode='pan';
       this.editorComparison=false;
     },
+    toggleCompare(){
+      if(this.compareMode){this.compareMode=false;return}
+      this.setEditorTool(null);
+      this.compareSide='after';
+      this.comparePosition=50;
+      this.compareMode=true;
+    },
     percentage(value){return percent.format(value)},
     cancelEditor(event){
       if(this.toneCopy){event.preventDefault();this.toneCopy=false;return}
-      if(this.editorTool){event.preventDefault();this.setEditorTool(this.editorTool)}
+      if(this.compareMode){event.preventDefault();this.compareMode=false;return}
+      if(this.editorTool){event.preventDefault();this.setEditorTool(null)}
     },
     beginToneCopy(){
       this.tonePickerTargets=[...this.toneTargets];
@@ -466,8 +487,10 @@ const app=Vue.createApp({
       this.selectEditorMode('pan');
     },
     editorPointerDown(event){
-      if(this.editorComparison || event.button!==0 || this.editorPointers.size>=2)return;
+      if(this.compareMode || event.button!==0 || this.editorPointers.size>=2)return;
       if(this.editorMode==='level'){this.markHorizon(event);return}
+      this.tapCandidate=this.editorTool && !this.editorPointers.size
+        ? {id:event.pointerId,x:event.clientX,y:event.clientY} : null;
       this.editorPointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
       event.currentTarget.setPointerCapture(event.pointerId);
     },
@@ -477,7 +500,13 @@ const app=Vue.createApp({
         return;
       }
       const previous=this.editorPointers.get(event.pointerId);
-      if(!previous || this.editorComparison)return;
+      if(!previous || this.compareMode)return;
+      const tap=this.tapCandidate;
+      if(tap?.id===event.pointerId){
+        if(Math.hypot(event.clientX-tap.x,event.clientY-tap.y)<8)return;
+        this.tapCandidate=null;
+      }
+      if(this.editorComparison)return;
       const point={x:event.clientX,y:event.clientY};
       const draft=this.editorDraft;
       const rect=this.$refs.editorFrame.getBoundingClientRect();
@@ -497,9 +526,17 @@ const app=Vue.createApp({
       if(this.editorMode==='rotate' || event.shiftKey)this.rotateEditor(dx*.35);
       else this.panBy(draft,rect,dx,dy);
     },
-    editorPointerUp(event){this.editorPointers.delete(event.pointerId);this.queueHistory()},
+    editorPointerUp(event){
+      const tap=this.tapCandidate;
+      if(tap?.id===event.pointerId){
+        this.tapCandidate=null;
+        if(event.type==='pointerup' && Math.hypot(event.clientX-tap.x,event.clientY-tap.y)<8)this.setEditorTool(null);
+      }
+      this.editorPointers.delete(event.pointerId);
+      this.queueHistory();
+    },
     editorWheel(event){
-      if(this.editorComparison)return;
+      if(this.compareMode || this.editorComparison)return;
       const delta=clamp((event.deltaY||event.deltaX)*(event.deltaMode===1?16:event.deltaMode===2?120:1),-180,180);
       if(event.shiftKey)this.rotateEditor(-delta*.045);
       else this.zoomEditor(Math.exp(-delta*.0018));
@@ -511,7 +548,7 @@ const app=Vue.createApp({
         else this.undoEditor();
         return;
       }
-      if(this.editorComparison || event.altKey || event.ctrlKey || event.metaKey)return;
+      if(this.compareMode || this.editorComparison || event.altKey || event.ctrlKey || event.metaKey)return;
       const moves={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
       if(moves[event.key]){
         const [x,y]=moves[event.key];
@@ -536,10 +573,10 @@ const app=Vue.createApp({
       const next=[...curve];
       next[i]=clamp(Math.round(value),min,max);
       this.editorDraft.curve=next;
-      this.toneBefore=false;
     },
     curvePointerDown(event,i){
       if(event.button!==0)return;
+      this.curvePoint=i;
       this.curveDrag={id:event.pointerId,index:i};
       event.currentTarget.setPointerCapture(event.pointerId);
     },
@@ -551,7 +588,6 @@ const app=Vue.createApp({
     },
     resetTone(){
       Object.assign(this.editorDraft,defaultTone());
-      this.toneBefore=false;
     },
     ratio(crop){const [w,h]=cropAspect(crop);return w/h},
     ratioLabel(crop){return cropAspect(crop).join(':')},
@@ -706,6 +742,30 @@ const app=Vue.createApp({
     window.removeEventListener('keydown',this.closeOverlay);
     for(const photo of this.uploads)URL.revokeObjectURL(photo.src);
   },
+});
+app.component('precision-slider',{
+  props:{label:String,modelValue:Number,min:Number,max:Number,step:{type:Number,default:1},unit:{type:String,default:''}},
+  emits:['update:modelValue'],
+  computed:{
+    progress(){return ((this.modelValue-this.min)*100/(Math.max(.001,this.max-this.min)))+'%'},
+    display(){return new Intl.NumberFormat('cs-CZ',{maximumFractionDigits:2}).format(this.modelValue)+this.unit},
+  },
+  methods:{
+    nudge(direction){
+      const value=Number((this.modelValue+this.step*direction).toFixed(3));
+      this.$emit('update:modelValue',clamp(value,this.min,this.max));
+    },
+  },
+  template:`
+    <div class="precision-slider">
+      <div class="precision-caption"><span>{{label}}</span><output>{{display}}</output></div>
+      <div class="precision-row">
+        <button type="button" class="btn precision-step" :aria-label="label+' −'" :disabled="modelValue<=min" @click="nudge(-1)">−</button>
+        <input type="range" class="precision-range" :style="{'--range-progress':progress}" :aria-label="label" :aria-valuetext="display" :min="min" :max="max" :step="step" :value="modelValue"
+          @input="$emit('update:modelValue',Number($event.target.value))">
+        <button type="button" class="btn precision-step" :aria-label="label+' +'" :disabled="modelValue>=max" @click="nudge(1)">+</button>
+      </div>
+    </div>`,
 });
 let mounted=false;
 window.ArcadeHost.register({

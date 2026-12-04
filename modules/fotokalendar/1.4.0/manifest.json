@@ -1,0 +1,130 @@
+{
+  "format": 1,
+  "id": "fotokalendar",
+  "version": "1.4.0",
+  "apiVersion": 1,
+  "minCoreVersion": "2.1.0",
+  "maxCoreMajor": 2,
+  "dataSchema": 1,
+  "name": "Fotokalendář",
+  "description": "Výběr 12 rodinných fotek, ořez pro tisk a export po měsících do ZIPu. Všechny fotky zůstávají na zařízení.",
+  "icon": "📷",
+  "theme": "mint",
+  "permissions": [
+    "Výběr místních fotografií a stažení ZIPu"
+  ],
+  "fullscreen": false,
+  "entry": "index.html",
+  "files": [
+    {
+      "path": "app.mjs",
+      "size": 35841,
+      "sha256": "f031cf8157279193abd8472e1af943324ddb91f58d4812be8e0a39c7ab317d88"
+    },
+    {
+      "path": "bridge.js",
+      "size": 1994,
+      "sha256": "274714f9194d58b1c8f24f5d0357981e316ba77242bf47ad9063fd8163aae433"
+    },
+    {
+      "path": "engine.mjs",
+      "size": 17902,
+      "sha256": "2de530a6e8c6f25c0d781ec51c0df56e6b862a1e5a25bc0696f943c4d6a00b3b"
+    },
+    {
+      "path": "index.html",
+      "size": 54774,
+      "sha256": "8e408b9edf128b0db8475ac55576910f97717b0688f40d0a75a0ed2ac76d9888"
+    },
+    {
+      "path": "licenses/Bootstrap.txt",
+      "size": 1093,
+      "sha256": "4620c84ad5ce8602ff65640ed6b7c8b78ebb9e036584f0ebc1ccc88206a4bb51"
+    },
+    {
+      "path": "licenses/JSZip.txt",
+      "size": 33753,
+      "sha256": "566c953c6090b1218ca6217dd7359d45dde46581968586dc607d59a78af6a9c4"
+    },
+    {
+      "path": "licenses/TensorFlow-Models.txt",
+      "size": 11357,
+      "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+    },
+    {
+      "path": "licenses/TensorFlow.txt",
+      "size": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "licenses/Vue.txt",
+      "size": 1091,
+      "sha256": "1bb85cc9b13b81ef41c81c51866172fc345e0503c86726a6755b796590b70175"
+    },
+    {
+      "path": "vendor/bootstrap.css",
+      "size": 232066,
+      "sha256": "8f8173cb2d8f867274aeb0cb15328e60f490c7f272351e51a55f1dabb486e4ff"
+    },
+    {
+      "path": "vendor/jszip.js",
+      "size": 97630,
+      "sha256": "acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e"
+    },
+    {
+      "path": "vendor/tf/detect/group1-shard1of1.bin",
+      "size": 201268,
+      "sha256": "e9b69ee1c1f8cd33c58120bcd75bf8c56bfba20c880f447e9d293ec102059d4b"
+    },
+    {
+      "path": "vendor/tf/detect/model.json",
+      "size": 75722,
+      "sha256": "c131145fade749f714d39811f282e973760a69cb9e1a9c22f91e132bd8dcd396"
+    },
+    {
+      "path": "vendor/tf/face-detection.min.js",
+      "size": 17930,
+      "sha256": "fd4d7802308ce764cfb9c5702885fff681537fe6b3f478de7babf12834d6d49f"
+    },
+    {
+      "path": "vendor/tf/face-landmarks-detection.min.js",
+      "size": 127342,
+      "sha256": "4b203ef4ff3a71db3486134184211ced51d944c3e4059358eff54c79fbf6e5e9"
+    },
+    {
+      "path": "vendor/tf/mesh/group1-shard1of1.bin",
+      "size": 2382414,
+      "sha256": "1ae49614abaa80c6efce9b39e2ec316314fc4d6fab183409afb0a97ae13ba892"
+    },
+    {
+      "path": "vendor/tf/mesh/model.json",
+      "size": 934817,
+      "sha256": "df2f0944de7d65f8ce0377deb2ee658e24eca778f8e4d6fd70689e2d59f9634b"
+    },
+    {
+      "path": "vendor/tf/mobilenet.min.js",
+      "size": 33641,
+      "sha256": "8d647cdfef79d37353fea7a1645a451aca63b0118ad1ec21d451026386411f9e"
+    },
+    {
+      "path": "vendor/tf/motif/group1-shard1of1.bin",
+      "size": 1870388,
+      "sha256": "639c16be6dac70b2350586f503a379396807dcb2df840685bfafe6af2d8ec30f"
+    },
+    {
+      "path": "vendor/tf/motif/model.json",
+      "size": 47211,
+      "sha256": "3bc53d90df1172878d0dbf11602a56d1725639682895ef6d3ee63a662b5138f7"
+    },
+    {
+      "path": "vendor/tf/tf.min.js",
+      "size": 1469843,
+      "sha256": "300dfae273d20b4046f46a06d735688f03675a807561e9bcb5f664eb2f3d2831"
+    },
+    {
+      "path": "vendor/vue.js",
+      "size": 174794,
+      "sha256": "1b419f3d6630a59dedf1151e1f391cdb368fbf54eb1e0d6fac6a7261e948e96f"
+    }
+  ]
+}
