@@ -1,12 +1,13 @@
 <!doctype html>
-<html lang="cs">
+<html lang="cs" data-bs-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#151b18">
 <title>Dvanáct měsíců · Fotokalendář</title>
 <link rel="stylesheet" href="vendor/bootstrap.css">
 <style>
-:root{--ink:#252d27;--muted:#58665b;--green:#315843;--deep:#224332;--sage:#e6eee6;--line:#dce4da;--paper:#f4f6f1;--warm:#f6ead3;--warn:#795113}
+:root{color-scheme:dark;--ink:#f2f6f2;--muted:#b7c5ba;--green:#a4dda9;--deep:#e2f0e2;--sage:#2b3c31;--line:#425147;--paper:#151b18;--surface:#202923;--warm:#473b27;--warn:#ffe0a6}
 [v-cloak]{display:none}body{background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}.wrap{max-width:1390px;margin:auto;padding-inline:clamp(16px,4vw,60px)}header{background:#fff;border-bottom:1px solid var(--line)}.mast{min-height:77px;display:flex;align-items:center;justify-content:space-between;gap:14px}.brand{display:flex;align-items:center;gap:12px;font-weight:720;letter-spacing:-.03em}.brandmark{width:37px;height:37px;border-radius:11px;background:var(--deep);color:#fff;display:grid;place-items:center}.brandmark svg{width:21px}.muted{color:var(--muted)}.mini{font-size:.875rem}.micro{font-size:.78rem}.pill{display:inline-flex;align-items:center;gap:.32rem;border-radius:30px;background:var(--sage);color:var(--deep);font-size:.82rem;padding:4px 11px;font-weight:650;white-space:nowrap}.caution{color:var(--warn);background:var(--warm)}.top{padding-block:29px 19px;display:flex;justify-content:space-between;align-items:end;gap:15px;flex-wrap:wrap}h1,h2{font-family:system-ui,sans-serif;letter-spacing:-.05em;font-weight:750}h1{font-size:clamp(2rem,4vw,3.55rem);line-height:1;margin:0 0 8px}h2{font-size:clamp(1.45rem,2.7vw,2rem);line-height:1.13;margin:0}h3{margin:0;font-size:1rem;font-weight:700}.navrow{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:20px;overflow:auto}.navrow button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px 11px;white-space:nowrap;color:var(--muted);font-weight:620}.navrow .current{color:var(--deep);border-color:var(--green)}.sheet{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 6px #203c2910}.calendar{padding:18px}.calendar-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}.month{border:1px solid var(--line);border-radius:11px;background:#fff;padding:0;min-width:0;text-align:left;overflow:hidden;color:inherit}.month.selected{box-shadow:0 0 0 2px var(--green);border-color:var(--green);background:var(--sage)}.month:hover,.variant:hover,.photo-item:hover{border-color:var(--green)}.month img,.month .empty{display:block;width:100%;aspect-ratio:1.45;object-fit:cover;background:var(--sage)}.empty{display:grid!important;place-items:center;color:var(--green)}.month-label{display:flex;justify-content:space-between;gap:2px;align-items:center;padding:6px 6px;font-size:clamp(.79rem,1.15vw,.91rem);font-weight:680}.small-icon{width:14px;height:14px;vertical-align:-2px;flex-shrink:0}.layout{display:grid;grid-template-columns:minmax(320px,.9fr) minmax(0,1.5fr);gap:18px;align-items:start}.editor{padding:18px}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.btn{font-weight:640;border-radius:8px}.btn-green{--bs-btn-color:#fff;--bs-btn-bg:var(--green);--bs-btn-border-color:var(--green);--bs-btn-hover-color:#fff;--bs-btn-hover-bg:var(--deep);--bs-btn-hover-border-color:var(--deep);--bs-btn-active-color:#fff;--bs-btn-active-bg:var(--deep);--bs-btn-active-border-color:var(--deep)}.btn-outline-green{--bs-btn-color:var(--deep);--bs-btn-border-color:#bccabd;--bs-btn-hover-color:var(--deep);--bs-btn-hover-bg:var(--sage);--bs-btn-hover-border-color:var(--green);--bs-btn-active-color:#fff;--bs-btn-active-bg:var(--green);--bs-btn-active-border-color:var(--green)}.viewport{margin-top:12px;background:#edf1eb;min-height:290px;max-height:340px;display:grid;place-items:center;border-radius:12px;overflow:hidden;position:relative}.crop{height:clamp(255px,29vw,320px);aspect-ratio:var(--ratio);overflow:hidden;position:relative;touch-action:none;cursor:grab;background:#dfe8df;isolation:isolate}.crop:active{cursor:grabbing}.crop img{width:100%;height:100%;object-fit:cover;pointer-events:none;position:absolute;inset:0}.guides{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent 37.85%,#fffe 38.2%,transparent 38.55%,transparent 61.45%,#fffe 61.8%,transparent 62.15%),linear-gradient(transparent 37.85%,#fffe 38.2%,transparent 38.55%,transparent 61.45%,#fffe 61.8%,transparent 62.15%);border:1px solid #fff9}.stage-meta{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:7px;margin:9px 0 13px}.variants{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:8px}.variant,.photo-item{border:1px solid var(--line);border-radius:9px;padding:0;overflow:hidden;text-align:left;background:#fff;color:inherit;min-width:0}.variant.active{border:2px solid var(--green);background:var(--sage)}.variant img{display:block;width:100%;aspect-ratio:2.55;object-fit:cover}.variant span,.photo-item span{display:block;padding:5px 7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.81rem;font-weight:640}.editor details{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}.editor summary{font-weight:650;color:var(--deep);cursor:pointer}.checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}.check{padding:9px 10px;border-radius:8px;background:var(--paper)}.check strong{display:block;font-size:.88rem}.check span{font-size:.84rem;color:var(--muted)}.face-box{position:relative;width:min(100%,150px);aspect-ratio:1.12;overflow:hidden;border-radius:8px;background:#e6eee6}.face-box img{display:block;width:100%;height:100%;object-fit:cover}.uploader{padding:40px 20px;text-align:center;border:2px dashed #a9bfad;border-radius:12px;background:#f7faf6}.uploader.drag{background:#e2eee2}.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(114px,1fr));gap:10px}.photo-item img{width:100%;aspect-ratio:1.3;object-fit:cover;display:block}.photo-item:disabled,.variant:disabled{opacity:.68}.print-img{height:46px;width:42px;border-radius:6px;object-fit:cover}.print td,.print th{vertical-align:middle}.scrim{position:fixed;inset:0;background:#23322bc0;display:grid;place-items:center;z-index:5;padding:12px}.dialog{width:min(720px,100%);max-height:88vh;overflow:auto;padding:20px}.notice{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);z-index:9;background:var(--deep);color:#fff;padding:10px 16px;border-radius:10px;box-shadow:0 4px 10px #0003;width:max-content;max-width:95vw}.hero-icon{width:26px;height:26px}.settings-label{display:flex;justify-content:space-between;gap:8px;font-size:.88rem}footer{padding-block:20px}.crop-range{accent-color:var(--green);width:100%}img{background-color:#dbe5d9}
 @media(max-width:850px){.layout{grid-template-columns:minmax(265px,.9fr) minmax(0,1.25fr);gap:12px}.calendar,.editor{padding:12px}.calendar-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.viewport{min-height:265px}.crop{height:250px}.month-label{padding:5px}}
 @media(max-width:639px){.layout{display:flex;flex-direction:column;gap:12px}.calendar,.editor{width:100%}.calendar-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.month img,.month .empty{aspect-ratio:1.7}.viewport{min-height:285px}.crop{height:270px}.top{padding-block:22px 14px}.navrow{margin-bottom:12px}.navrow button{padding-inline:10px}.mast{min-height:60px}}
@@ -99,6 +100,80 @@ body:has(.crop-editor[open]){overflow:hidden}
 @media(max-width:1060px) and (min-width:640px){.layout{grid-template-columns:minmax(260px,.9fr) minmax(0,1.1fr)}.motif-panel{grid-column:2}}
 @media(max-width:639px){.motif-panel{width:100%}.toolstrip .btn{padding-inline:6px;font-size:.8rem;min-height:37px}.toolstrip .editor-icon{width:15px;height:15px}.crop-toolbar .crop-subtitle{display:none}.crop-toolbar .btn{padding:4px 6px}.crop-info{top:49px}.editor-flyout{max-height:40dvh}.tone-overview{gap:5px}}
 @media(max-width:355px){.toolstrip .btn{padding-inline:5px;font-size:.76rem}.toolstrip .editor-icon{display:none}}
+
+body,header{background:var(--paper)}
+.sheet,.editor-copy-box,.month,.variant,.photo-item,.uploader{background:var(--surface);color:var(--ink)}
+.uploader{border-color:#6f8b77}.uploader.drag{background:#30483a}
+.month.selected,.variant.active,.photo-item:hover{background:#2c4233}
+.calendar-grid .month-label{color:var(--ink)}
+.viewport,.check,.face-box{background:#1b241e}
+.brandmark,.month .empty{color:var(--green);background:#263a2d}
+.motif-tag,.copy-months label{border-color:var(--line)}
+.btn{border-radius:11px;font-weight:650;touch-action:manipulation}
+.btn-green,.crop-toolbar .btn-light{--bs-btn-color:#14271a;--bs-btn-bg:#a4dda9;--bs-btn-border-color:#a4dda9;--bs-btn-hover-color:#102217;--bs-btn-hover-bg:#bbeac0;--bs-btn-hover-border-color:#bbeac0;--bs-btn-active-bg:#86c994;--bs-btn-active-color:#14271a;--bs-btn-active-border-color:#86c994;--bs-btn-disabled-color:#a2b3a5;--bs-btn-disabled-bg:#2e3b32;--bs-btn-disabled-border-color:#48564c}
+.btn-outline-green,.editor-flyout .btn-outline-green,.crop-toolbar .btn-outline-light,.toolstrip .btn{--bs-btn-color:#ecf4ec;--bs-btn-border-color:#596c5e;--bs-btn-hover-bg:#354b3c;--bs-btn-hover-color:#fff;--bs-btn-hover-border-color:#8fb59a;--bs-btn-active-bg:#a4dda9;--bs-btn-active-color:#172c20;--bs-btn-active-border-color:#a4dda9;--bs-btn-disabled-color:#a2b3a5;--bs-btn-disabled-border-color:#48564c}
+.btn[aria-pressed=true],.toolstrip .btn.active,.curve-segments .btn.active{background:#a4dda9;border-color:#a4dda9;color:#15271b}
+:focus-visible{outline:2px solid #afe6b8;outline-offset:2px}
+.navrow{background:#202923;border:1px solid var(--line);border-radius:13px;padding:4px;gap:4px}
+.navrow button{flex:1;border:0;border-radius:10px;min-height:44px;padding:6px 8px}
+.navrow .current{background:var(--green);color:#15271b}
+.form-control,.form-select{--bs-body-bg:#151f18;--bs-body-color:var(--ink);border-color:#566a5d;color:var(--ink);background-color:#151f18;border-radius:9px}
+.form-control:focus,.form-select:focus{border-color:#9bdca7;box-shadow:0 0 0 2px #a4dda940}
+.form-check-input:checked{background-color:#3d7650;border-color:#a4dda9}
+.table{--bs-table-color:var(--ink);--bs-table-bg:transparent;--bs-table-border-color:var(--line)}
+.progress{--bs-progress-bg:#36463b}
+.crop-toolbar{background:#151b18eb}.toolstrip{background:#17231ceF;border-color:#4b5e50}
+.editor-flyout{background:#202c24f8;border-color:#596b5f;max-height:min(56dvh,460px)}
+.editor-flyout .flyout-close{width:44px;height:44px;padding:0;display:grid;place-items:center}
+.editor-flyout .btn{min-height:42px}
+.flyout-head{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.flyout-head h3{line-height:1.2}
+.precision-stack{display:grid;gap:6px}
+.precision-caption{display:flex;justify-content:space-between;align-items:center;gap:5px;font-size:.925rem}
+.precision-caption output{color:var(--green);background:#17221a;border:1px solid #485d4e;border-radius:7px;padding:1px 7px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.precision-row{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:center}
+.precision-row .precision-step{width:44px;height:44px;min-height:44px;padding:0;background:#34443a;border:1px solid #4f6255;color:var(--ink);font-size:1.25rem}
+.precision-row .precision-step:active{background:#a4dda9;color:#15271b}
+.precision-range{appearance:none;-webkit-appearance:none;width:100%;height:44px;display:block;margin:0;background:transparent;touch-action:pan-y;cursor:pointer}
+.precision-range::-webkit-slider-runnable-track{height:5px;border-radius:9px;background:linear-gradient(to right,#a4dda9 var(--range-progress),#506457 var(--range-progress))}
+.precision-range::-moz-range-track{height:5px;border-radius:9px;background:linear-gradient(to right,#a4dda9 var(--range-progress),#506457 var(--range-progress))}
+.precision-range::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:22px;height:22px;border:2px solid #15271b;border-radius:50%;background:#a4dda9;margin-top:-8.5px}
+.precision-range::-moz-range-thumb{width:19px;height:19px;border:2px solid #15271b;border-radius:50%;background:#a4dda9}
+.editor-flyout .tone-plot{width:100%;height:clamp(115px,21dvh,170px);aspect-ratio:auto;margin:0;background:#17211b;color:#a6e2b2}
+.tone-plot circle{fill:#17211b;vector-effect:non-scaling-stroke}
+.tone-plot circle.active{fill:#a4dda9}
+.curve-row{display:grid;gap:5px}
+.curve-segments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.tone-overview{display:block}
+.tone-overview details summary{cursor:pointer;color:#d4e6d8}
+.tone-overview .tone-histogram{margin-top:5px}
+.compare-labels{position:absolute;z-index:1;top:66px;left:8px;right:8px;display:flex;justify-content:center;gap:8px;pointer-events:none}
+.compare-labels span,.compare-unchanged{padding:4px 10px;background:#17211bed;color:#f5fff7;border:1px solid #839789;border-radius:9px;font-weight:650}
+.compare-labels.split{justify-content:space-between;left:calc(50% - min(42%,240px));right:calc(50% - min(42%,240px))}
+.compare-labels button{pointer-events:auto;min-width:65px;min-height:44px}
+.compare-layer{position:absolute;inset:0;pointer-events:none}
+.compare-control{position:absolute;inset:0;pointer-events:none;z-index:2}
+.compare-divider{position:absolute;top:0;bottom:0;left:var(--compare-position);width:2px;transform:translateX(-1px);background:#fff;box-shadow:0 0 4px #0e2018}
+.compare-handle{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;border:2px solid #e8f8ea;display:grid;place-items:center;color:#14251a;background:#a4dda9;font-size:1.25rem;font-weight:800}
+.compare-control input{position:absolute;top:50%;left:0;transform:translateY(-50%);width:100%;height:50px;margin:0;opacity:0;pointer-events:auto;touch-action:none;cursor:ew-resize}
+.compare-control:focus-within .compare-handle{outline:2px solid #203c2c;outline-offset:3px}
+.compare-unchanged{position:absolute;bottom:75px;left:50%;transform:translateX(-50%);max-width:90%;width:max-content;font-size:.875rem;pointer-events:none}
+@media(max-width:639px){
+ .calendar-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .month img,.month .empty{aspect-ratio:1.35}
+ .month-label{min-height:36px;font-size:.875rem}
+ .toolstrip{inset-inline:6px;width:calc(100% - 12px);max-width:420px;gap:2px}
+ .toolstrip .btn{flex:1;min-width:0;min-height:48px;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:3px 1px;font-size:clamp(.65rem,3.2vw,.82rem)}
+ .toolstrip .btn .editor-icon{display:block;width:17px;height:17px}
+ .crop-toolbar .btn{min-width:44px;min-height:44px}
+ .crop-stage .crop{width:min(calc(100cqw - 14px),calc((100cqh - 124px) * var(--ratio)))}
+ .crop-stage{touch-action:none}
+ .editor-flyout{bottom:calc(65px + env(safe-area-inset-bottom));width:calc(100% - 12px);max-height:min(48dvh,430px);padding:6px 10px 9px}
+ .editor-flyout .btn:not(.precision-step){min-height:44px}
+ .editor-flyout .form-control{font-size:16px}
+ .compare-labels{top:64px}
+ .crop-info{top:62px}
+}
 </style>
 </head>
 <body>
@@ -228,15 +303,22 @@ body:has(.crop-editor[open]){overflow:hidden}
   </div>
   <div class="crop-workspace" :inert="toneCopy">
     <div ref="editorStage" class="crop-stage" tabindex="0" aria-label="Plocha ořezu. Šipky posouvají, plus a minus přibližují, Shift se šipkami otáčí."
-      :data-mode="editorComparison?'compare':editorMode" @pointerdown="editorPointerDown" @pointermove="editorPointerMove"
+      :data-mode="compareMode || editorComparison?'compare':editorMode" @pointerdown="editorPointerDown" @pointermove="editorPointerMove"
       @pointerup="editorPointerUp" @pointercancel="editorPointerUp" @lostpointercapture="editorPointerUp"
       @wheel.prevent="editorWheel" @keydown="editorKey">
       <div ref="editorFrame" class="crop" :style="cropBoxStyle(editorCrop)">
         <div class="crop-content" :style="cropTransform(editorCrop)"><img :src="chosen.src" :alt="chosen.name" :style="[imageCropStyle(editorCrop),editorTone && {filter:'url(#editor-tone)'}]"></div>
+        <div v-if="compareSplit" class="compare-layer" :style="{clipPath:'inset(0 '+(100-comparePosition)+'% 0 0)'}" aria-hidden="true">
+          <div class="crop-content" :style="cropTransform(editorCrop)"><img :src="chosen.src" alt="" :style="imageCropStyle(editorCrop)"></div>
+        </div>
         <div class="crop-border" aria-hidden="true"></div>
+        <div v-if="compareSplit" class="compare-control" :style="{'--compare-position':comparePosition+'%'}">
+          <div class="compare-divider" aria-hidden="true"><span class="compare-handle">↔</span></div>
+          <input type="range" min="0" max="100" step="1" v-model.number="comparePosition" aria-label="Poloha dělicí čáry před a po" @pointerdown.stop @pointermove.stop @pointerup.stop @keydown.stop>
+        </div>
         <img v-if="clipping && toneDiagnostics?.overlay" class="clipping-layer" :src="toneDiagnostics.overlay" alt="">
-        <div v-if="levelGuide && (editorTool==='level' || editorMode==='level')" class="level-grid" aria-hidden="true"></div>
-        <div v-if="guide" class="guides" aria-hidden="true"></div>
+        <div v-if="!compareMode && levelGuide && (editorTool==='level' || editorMode==='level')" class="level-grid" aria-hidden="true"></div>
+        <div v-if="!compareMode && guide" class="guides" aria-hidden="true"></div>
       </div>
       <svg v-if="levelPoints" class="level-line" aria-hidden="true">
         <line :x1="levelPoints.start.x" :y1="levelPoints.start.y" :x2="levelPoints.end.x" :y2="levelPoints.end.y" />
@@ -244,8 +326,20 @@ body:has(.crop-editor[open]){overflow:hidden}
       </svg>
     </div>
   </div>
-  <div class="crop-info" v-if="editorWarning || editorMode==='level'"><span v-if="editorMode==='level'" class="mini" role="status">{{levelPoints?'Označte druhý bod.':'Označte dva body na čáře.'}}</span><span v-else class="mini crop-warning">{{editorWarning}}</span></div>
+  <div v-if="compareMode" class="compare-labels" :class="{split:compareSplit}" role="group" aria-label="Srovnání před a po">
+    <template v-if="compareSplit"><span>Před</span><span>Po</span></template>
+    <template v-else>
+      <button class="btn btn-sm btn-outline-green" :aria-pressed="compareSide==='before'" @click="compareSide='before'">Před</button>
+      <button class="btn btn-sm btn-outline-green" :aria-pressed="compareSide==='after'" @click="compareSide='after'">Po</button>
+    </template>
+  </div>
+  <div v-if="compareUnchanged" class="compare-unchanged" role="status">Zatím žádná vizuální změna.</div>
+  <div class="crop-info" v-if="!compareMode && (editorWarning || editorMode==='level')"><span v-if="editorMode==='level'" class="mini" role="status">{{levelPoints?'Označte druhý bod.':'Označte dva body na čáře.'}}</span><span v-else class="mini crop-warning">{{editorWarning}}</span></div>
   <aside v-if="editorTool" class="editor-flyout" :inert="toneCopy" aria-label="Nastavení nástroje">
+    <div class="flyout-head">
+      <h3>{{({crop:'Ořez',level:'Horizont',tone:'Světlo a kontrast',curve:'Tónová křivka'})[editorTool]}}</h3>
+      <button class="btn btn-sm btn-outline-green flyout-close" aria-label="Zavřít panel" title="Zavřít panel" @click="setEditorTool(null)"><svg class="editor-icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+    </div>
     <template v-if="editorTool==='crop'">
       <div>
         <h3 class="mb-1">Poměr stran</h3>
@@ -286,40 +380,43 @@ body:has(.crop-editor[open]){overflow:hidden}
           <p v-if="editorMode==='level'" class="mini muted mb-0 mt-2" role="status">{{levelPoints?'Označte druhý bod na stejné vodorovné linii.':'Označte dva body na čáře, která má být vodorovná.'}}</p>
           <details class="mt-2 mini"><summary>Myš, klávesnice a dotyk</summary><p class="mb-0 mt-1">Tažením posouváte, kolečkem měníte zoom. Shift při tažení nebo kolečku otáčí. Na ploše použijte také šipky, + a − nebo Shift se šipkami. Jedním prstem posouváte. Dvěma prsty můžete posouvat, měnit zoom i otáčet.</p></details>
         </div>
-        <div class="checks">
-          <label class="check crop-control"><span class="settings-label">Vodorovně <strong>{{Math.round(editorDraft.x)}} %</strong></span><input class="crop-range" type="range" min="0" max="100" v-model.number="editorDraft.x"></label>
-          <label class="check crop-control"><span class="settings-label">Svisle <strong>{{Math.round(editorDraft.y)}} %</strong></span><input class="crop-range" type="range" min="0" max="100" v-model.number="editorDraft.y"></label>
-          <label class="check crop-control"><span class="settings-label">Přiblížení <strong>{{Math.round(editorDraft.magnification*100)}} %</strong></span><input class="crop-range" type="range" min="1" max="3" step=".01" v-model.number="editorDraft.magnification"></label>
-          <label class="check crop-control"><span class="settings-label">Natočení <strong>{{editorDraft.angle}}°</strong></span><input class="crop-range" type="range" min="-180" max="180" step=".1" v-model.number="editorDraft.angle"></label>
+        <div class="precision-stack">
+          <precision-slider label="Vodorovně" v-model="editorDraft.x" :min="0" :max="100" unit=" %"></precision-slider>
+          <precision-slider label="Svisle" v-model="editorDraft.y" :min="0" :max="100" unit=" %"></precision-slider>
+          <precision-slider label="Přiblížení" :model-value="Math.round(editorDraft.magnification*100)" :min="100" :max="300" unit=" %" @update:model-value="editorDraft.magnification=$event/100"></precision-slider>
+          <precision-slider label="Natočení" v-model="editorDraft.angle" :min="-180" :max="180" :step=".1" unit="°"></precision-slider>
         </div>
     </template>
     <template v-else>
-      <div class="toolbar"><h3>{{editorTool==='tone'?'Světlo a kontrast':'Tónová křivka'}}</h3><button class="btn btn-sm btn-outline-green" :aria-pressed="clipping" @click="clipping=!clipping">Přepaly a stíny</button></div>
       <div class="tone-overview">
-        <div>
-          <svg class="tone-histogram" viewBox="0 0 126 42" role="img" aria-label="Histogram jasu ve výřezu" preserveAspectRatio="none"><path :d="histogramPath"/></svg>
-          <div v-if="toneDiagnostics" class="clip-labels"><span class="clip-key" style="--clip:#5f9dff">Stíny {{percentage(toneDiagnostics.shadows)}}</span><span class="clip-key" style="--clip:#ff7474">Přepaly {{percentage(toneDiagnostics.highlights)}}</span></div>
+        <div v-if="editorTool==='tone'" class="precision-stack">
+          <precision-slider label="Světlo" v-model="editorDraft.brightness" :min="-100" :max="100"></precision-slider>
+          <precision-slider label="Kontrast" v-model="editorDraft.contrast" :min="-100" :max="100"></precision-slider>
         </div>
-        <template v-if="editorTool==='tone'">
-        <div class="checks">
-          <label class="check crop-control"><span class="settings-label">Světlo <strong>{{editorDraft.brightness}}</strong></span><input class="crop-range" type="range" min="-100" max="100" v-model.number="editorDraft.brightness" @input="toneBefore=false"></label>
-          <label class="check crop-control"><span class="settings-label">Kontrast <strong>{{editorDraft.contrast}}</strong></span><input class="crop-range" type="range" min="-100" max="100" v-model.number="editorDraft.contrast" @input="toneBefore=false"></label>
-        </div>
-        </template>
         <div v-else class="curve-row">
-          <svg class="tone-plot" viewBox="0 0 100 100" aria-label="Tónová křivka" role="img">
+          <svg class="tone-plot" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Tónová křivka" role="img">
             <path class="plot-grid" d="M25 0v100M50 0v100M75 0v100M0 25h100M0 50h100M0 75h100"/>
             <path class="curve-baseline" d="M0 100 100 0"/>
             <polyline class="curve-current" :points="curveLine"/>
-            <circle v-for="i in [0,1,2]" :key="i" :cx="curveCoordinates[i+1][0]" :cy="curveCoordinates[i+1][1]" r="4"
-              @pointerdown="curvePointerDown($event,i)" @pointermove="curvePointerMove" @pointerup="endCurveDrag" @pointercancel="endCurveDrag" @lostpointercapture="endCurveDrag"/>
+            <g v-for="i in [0,1,2]" :key="i" @pointerdown="curvePointerDown($event,i)" @pointermove="curvePointerMove" @pointerup="endCurveDrag" @pointercancel="endCurveDrag" @lostpointercapture="endCurveDrag">
+              <ellipse :cx="curveCoordinates[i+1][0]" :cy="curveCoordinates[i+1][1]" rx="5" ry="12" fill="transparent"/>
+              <ellipse :class="{active:curvePoint===i}" :cx="curveCoordinates[i+1][0]" :cy="curveCoordinates[i+1][1]" rx="1.8" ry="4" fill="currentColor" stroke="#15271b" stroke-width=".27" />
+            </g>
           </svg>
-          <div class="curve-sliders">
-          <label v-for="(label,i) in ['Stíny','Střední tóny','Světla']" :key="label" class="crop-control mini mt-1"><span class="settings-label">{{label}} <strong>{{editorDraft.curve[i]}} %</strong></span><input class="crop-range" type="range" min="0" max="100" :value="editorDraft.curve[i]" @input="setCurvePoint(i,Number($event.target.value))"></label>
+          <div class="curve-segments" role="group" aria-label="Bod tónové křivky">
+            <button v-for="(label,i) in ['Stíny','Střední tóny','Světla']" :key="label" class="btn btn-sm btn-outline-green" :aria-pressed="curvePoint===i" @click="curvePoint=i">{{label}}</button>
           </div>
+          <precision-slider :label="['Stíny','Střední tóny','Světla'][curvePoint]" :model-value="editorDraft.curve[curvePoint]"
+            :min="editorDraft.curve[curvePoint-1] ?? 0" :max="editorDraft.curve[curvePoint+1] ?? 100" unit=" %" @update:model-value="setCurvePoint(curvePoint,$event)"></precision-slider>
         </div>
+        <details class="mt-1">
+          <summary class="mini">Histogram</summary>
+          <svg class="tone-histogram" viewBox="0 0 126 42" role="img" aria-label="Histogram jasu ve výřezu" preserveAspectRatio="none"><path :d="histogramPath"/></svg>
+          <div v-if="toneDiagnostics" class="clip-labels"><span class="clip-key" style="--clip:#5f9dff">Stíny {{percentage(toneDiagnostics.shadows)}}</span><span class="clip-key" style="--clip:#ff7474">Přepaly {{percentage(toneDiagnostics.highlights)}}</span></div>
+        </details>
       </div>
       <div class="d-flex gap-1 flex-wrap">
+        <button class="btn btn-sm btn-outline-green" :aria-pressed="clipping" @click="clipping=!clipping">Přepaly a stíny</button>
         <button class="btn btn-sm btn-outline-green" @click="resetTone">Reset tónů</button>
         <button class="btn btn-sm btn-outline-green" :disabled="!toneCopyMonths.length" @click="beginToneCopy">{{toneTargets.length?'Použít úpravy i jinde ('+toneTargets.length+')':'Použít úpravy i jinde…'}}</button>
       </div>
@@ -327,7 +424,7 @@ body:has(.crop-editor[open]){overflow:hidden}
   </aside>
   <div class="toolstrip" role="group" aria-label="Nástroje pro fotku" :inert="toneCopy">
     <button v-for="tool in editorTools" :key="tool.id" class="btn btn-sm btn-outline-light" :class="{active:editorTool===tool.id}" :aria-pressed="editorTool===tool.id" @click="setEditorTool(tool.id)"><svg class="editor-icon" aria-hidden="true"><use :href="'#icon-'+tool.icon"/></svg>{{tool.name}}</button>
-    <button class="btn btn-sm btn-outline-light" :aria-pressed="toneBefore" aria-label="Porovnat původní a upravené tóny" @click="toneBefore=!toneBefore"><svg class="editor-icon" aria-hidden="true"><use href="#icon-compare"/></svg>Před/po</button>
+    <button class="btn btn-sm btn-outline-light" :class="{active:compareMode}" :aria-pressed="compareMode" aria-label="Porovnat před a po" @click="toggleCompare"><svg class="editor-icon" aria-hidden="true"><use href="#icon-compare"/></svg>Před/po</button>
   </div>
   <div v-if="toneCopy" class="editor-copy-layer" @click.self="toneCopy=false">
     <section class="editor-copy-box" role="dialog" aria-modal="true" aria-labelledby="copyToneTitle">
