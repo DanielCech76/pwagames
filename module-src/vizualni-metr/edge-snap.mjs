@@ -87,3 +87,27 @@ export function snapEdge({ width, height, data }, points) {
   return { points: ends.map(({ point }) => ({ x: point.x / width, y: point.y / height })),
     corners: ends.map(item => item.corner) };
 }
+
+export function snapRectangle(image, points) {
+  if (points.length !== 4) return null;
+  const sides = points.map((point, i) => snapEdge(image, [point, points[(i + 1) % 4]])?.points);
+  // A corner can be inferred only when both of its adjoining edges were found.
+  if (sides.filter(Boolean).length < 2) return null;
+  const proposed = points.map((point, i) => {
+    const previous = sides[(i + 3) % 4], current = sides[i];
+    if (!previous || !current) return null;
+    const [a, b] = previous, [c, d] = current;
+    const ux = b.x - a.x, uy = b.y - a.y, vx = d.x - c.x, vy = d.y - c.y;
+    const det = ux * vy - uy * vx;
+    const norm = Math.hypot(ux, uy) * Math.hypot(vx, vy);
+    if (!(norm > 0) || Math.abs(det) < .16 * norm) return null;
+    const t = ((c.x - a.x) * vy - (c.y - a.y) * vx) / det;
+    const x = a.x + t * ux, y = a.y + t * uy;
+    if (x < 0 || x >= 1 || y < 0 || y >= 1 || Math.hypot(
+      (x - point.x) * image.width, (y - point.y) * image.height
+    ) > .03 * Math.max(image.width, image.height)) return null;
+    return { x, y };
+  });
+  return proposed.some(Boolean) ?
+    { points: proposed.map((point, i) => point ?? points[i]), corners: proposed.map(Boolean) } : null;
+}

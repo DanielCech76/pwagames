@@ -1,9 +1,10 @@
+import { A4, readReferenceLibrary, storeReferenceObject } from '../module-src/vizualni-metr/reference-library.mjs';
 import { calibrateRanges, estimateWithRanges } from '../module-src/vizualni-metr/range-calibration.mjs';
-import { snapEdge } from '../module-src/vizualni-metr/edge-snap.mjs';
+import { snapEdge, snapRectangle } from '../module-src/vizualni-metr/edge-snap.mjs';
 import { edgeReferenceQuality, preferredSurfaceSide } from '../module-src/vizualni-metr/edge-depth.mjs';
 import { calibrateSegments, combineScales } from '../module-src/vizualni-metr/calibration.mjs';
 import { createDepthMap } from '../module-src/vizualni-metr/depth-map.mjs';
-import { calibratePlane, planeEstimate } from '../module-src/vizualni-metr/plane.mjs';
+import { calibratePlane, planeEstimate, rectangleCameraDistance } from '../module-src/vizualni-metr/plane.mjs';
 import { checkedInference, validIntrinsics } from '../module-src/vizualni-metr/camera-model.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -276,4 +277,55 @@ test('manual kitchen anchors at the former rejection boundary remain the preferr
   const outlier = calibrateRanges(() => ({ xyz: [0, 0, 1] }), [.9, 1, 1.05, 50, 1.02].map(meters => ({ meters })));
   close(outlier.factor, 1.02);
   assert.equal(outlier.segments[3].highDeviation, true);
+});
+
+test('named reference dimensions round-trip in host storage independently of capture data', () => {
+  const values = new Map();
+  const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };
+  assert.deepEqual(readReferenceLibrary(storage), []);
+  const rectangle = { name: ' Dvířka ', kind: 'rectangle', widthMeters: .5, heightMeters: .73 };
+  const saved = storeReferenceObject(storage, [], rectangle, A4.id, 'door');
+  assert.equal(saved.object.name, 'Dvířka');
+  assert.deepEqual(readReferenceLibrary(storage), [{ ...rectangle, name: 'Dvířka', id: 'door' }]);
+  assert.equal(storeReferenceObject(storage, saved.entries, rectangle, '', 'new').issue, 'name');
+  const update = storeReferenceObject(storage, saved.entries, { ...rectangle, heightMeters: .74 }, 'door', 'fresh');
+  assert.equal(update.object.id, 'door');
+  assert.equal(readReferenceLibrary(storage)[0].heightMeters, .74);
+  const segment = { name: 'Hrana', kind: 'segment', meters: .8325 };
+  storeReferenceObject(storage, update.entries, segment, '', 'edge');
+  assert.deepEqual(readReferenceLibrary(storage)[1], { ...segment, id: 'edge' });
+});
+
+test('finds four corners of an unmarked rectangle from its adjoining edges', () => {
+  const width = 300, height = 220;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const value = y >= 63 && y < 150 && x >= 72 && x < 228 ? 175 : 35;
+      data.fill(value, (y * width + x) * 4, (y * width + x) * 4 + 3);
+    }
+  }
+  const points = [[68, 61], [232, 65], [229, 153], [69, 149]].map(([x, y]) => ({ x: x / width, y: y / height }));
+  const result = snapRectangle({ width, height, data }, points);
+  assert.ok(result?.corners.every(Boolean));
+  for (const [i, [x, y]] of [[72, 63], [228, 63], [228, 150], [72, 150]].entries()) {
+    assert.ok(Math.hypot(result.points[i].x * width - x, result.points[i].y * height - y) < 4);
+  }
+  data.fill(50);
+  assert.equal(snapRectangle({ width, height, data }, points), null);
+});
+
+test('computes metric camera range to a tilted rectangle and rejects incompatible proportions', () => {
+  const view = { width: 238, height: 322, intrinsics: [290, 0, 119, 0, 292, 161, 0, 0, 1] };
+  const t = [.2, -.1, 1.8];
+  const angle = .35;
+  const corners = [[-.25, -.365], [.25, -.365], [.25, .365], [-.25, .365]].map(([x,y]) => {
+    const z = t[2] - x * Math.sin(angle);
+    return { x: (119 + 290 * (t[0] + x * Math.cos(angle)) / z) / 238, y: (161 + 292 * (t[1] + y) / z) / 322 };
+  });
+  const result = rectangleCameraDistance(corners, .5, .73, view);
+  close(result.meters, Math.hypot(...t));
+  assert.ok(result.maxErrorPixels < .01);
+  assert.equal(rectangleCameraDistance(corners, .33, .73, view), null);
+  assert.equal(rectangleCameraDistance(corners, .5, .73, { ...view, intrinsics: [1, 0, 119, 0, 292, 161, 0, 0, 1] }), null);
 });

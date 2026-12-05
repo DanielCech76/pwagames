@@ -78,11 +78,13 @@
     <p id="quality"></p>
     <p id="calibration-summary"></p>
     <p id="range-comparison"></p>
+    <p id="plane-object-result" role="status" hidden></p>
     <div class="actions">
       <button id="retake" class="primary"><svg><use href="#i-camera"/></svg><span>Nový snímek</span></button>
       <button id="scale"><svg><use href="#i-ruler"/></svg><span>Měřítko</span></button>
       <button id="compare" hidden>Porovnat</button>
       <button id="range-calibrate" hidden>Kalibrace hloubky</button>
+      <button id="plane-object-distance" hidden>Vzdálenost objektu</button>
     </div>
   </section>
   <section id="scale-controls" class="sheet" hidden>
@@ -106,8 +108,14 @@
       </div>
     </form>
     <form id="scale-form">
-      <div id="depth-dimension">
-        <div id="snap-tools" hidden>
+      <section id="object-library" aria-label="Známé předměty">
+        <label for="reference-object">Známý předmět</label>
+        <div class="calibration-row">
+          <select id="reference-object"></select>
+          <button type="button" id="object-rotate" hidden>Otočit rozměry</button>
+        </div>
+      </section>
+      <div id="snap-tools" hidden>
           <div class="calibration-row">
             <button type="button" id="snap-edge">Přichytit k hraně</button>
             <button type="button" id="flip-surface" hidden>Změnit stranu povrchu</button>
@@ -118,6 +126,7 @@
             <button type="button" id="reject-snap">Ponechat původní</button>
           </div>
         </div>
+      <div id="depth-dimension">
         <label for="segment-select">Kalibrační úsek</label>
         <div class="calibration-row">
           <select id="segment-select"></select>
@@ -140,6 +149,16 @@
         <label for="plane-width">Šířka v cm<input id="plane-width" inputmode="decimal" autocomplete="off"></label>
         <label for="plane-height">Výška v cm<input id="plane-height" inputmode="decimal" autocomplete="off"></label>
       </div>
+      <details id="object-editor">
+        <summary>Uložit rozměry předmětu</summary>
+        <label for="object-name">Název předmětu</label>
+        <input id="object-name" maxlength="80" autocomplete="off" placeholder="např. Dvířka pod dřezem">
+        <div class="calibration-row">
+          <button type="button" id="object-save">Uložit rozměry</button>
+          <button type="button" id="object-delete" hidden>Odebrat z knihovny</button>
+        </div>
+      </details>
+      <p id="object-message" role="status"></p>
       <div class="actions">
         <button id="cancel-scale" type="button">Zpět</button>
         <button id="apply-scale" class="primary" type="submit" disabled>Použít rozměr</button>
