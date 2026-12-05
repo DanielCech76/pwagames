@@ -5,6 +5,7 @@ import { edgeReferenceQuality, preferredSurfaceSide } from '../module-src/vizual
 import { calibrateSegments, combineScales } from '../module-src/vizualni-metr/calibration.mjs';
 import { createDepthMap } from '../module-src/vizualni-metr/depth-map.mjs';
 import { calibratePlane, planeEstimate, rectangleCameraDistance } from '../module-src/vizualni-metr/plane.mjs';
+import { detectObjectArea, sampleArea } from '../module-src/vizualni-metr/area-detect.mjs';
 import { checkedInference, validIntrinsics } from '../module-src/vizualni-metr/camera-model.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -328,4 +329,51 @@ test('computes metric camera range to a tilted rectangle and rejects incompatibl
   assert.ok(result.maxErrorPixels < .01);
   assert.equal(rectangleCameraDistance(corners, .33, .73, view), null);
   assert.equal(rectangleCameraDistance(corners, .5, .73, { ...view, intrinsics: [1, 0, 119, 0, 292, 161, 0, 0, 1] }), null);
+});
+
+test('proposes four A4 corners and uses a tap to distinguish two similar sheets', () => {
+  const width = 300, height = 220;
+  const data = new Uint8ClampedArray(width * height * 4);
+  const a4 = { id: 'a4', kind: 'rectangle' };
+  const paint = (left, top, right, bottom, rgb) => {
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) data.set([...rgb, 255], 4 * (y * width + x));
+    }
+  };
+  paint(0, 0, width, height, [83, 62, 42]);
+  paint(30, 55, 93, 145, [235, 231, 221]);
+  const image = { width, height, data };
+  const first = detectObjectArea(image, a4);
+  assert.equal(first.points.length, 4);
+  close(first.points[0].x, 30.5 / width);
+  paint(170, 55, 233, 145, [235, 231, 221]);
+  assert.equal(detectObjectArea(image, a4).issue, 'ambiguous');
+  const second = detectObjectArea(image, a4, { x: .66, y: .44 });
+  close(second.points[0].x, 170.5 / width);
+  assert.equal(detectObjectArea(image, a4, { x: .46, y: .44 }).issue, 'not-found');
+});
+
+test('recognizes a saved surface under translated perspective and requires a sample for legacy entries', () => {
+  const width = 280, height = 200;
+  const makeImage = (left, top, w, h) => {
+    const data = new Uint8ClampedArray(width * height * 4).fill(220);
+    for (let y = top; y < top + h; y++) {
+      const offset = Math.floor((y - top) / 8);
+      for (let x = left + offset; x < left + w + offset; x++) {
+        const accent = x - left - offset > w / 2 ? 11 : 0;
+        data.set([75 + accent, 115 + accent, 172, 255], 4 * (y * width + x));
+      }
+    }
+    const corners = [[left, top], [left + w, top], [left + w + Math.floor(h / 8), top + h],
+      [left + Math.floor(h / 8), top + h]].map(([x, y]) => ({ x: x / width, y: y / height }));
+    return { image: { width, height, data }, corners };
+  };
+  const snapshot = makeImage(25, 30, 93, 106);
+  const later = makeImage(115, 49, 88, 98);
+  const object = { id: 'door', kind: 'rectangle' };
+  assert.equal(detectObjectArea(later.image, object).issue, 'sample-needed');
+  object.appearance = sampleArea(snapshot.image, snapshot.corners);
+  const result = detectObjectArea(later.image, object);
+  assert.equal(result.points.length, 4);
+  assert.ok(Math.abs(result.points[0].x - later.corners[0].x) < .02);
 });

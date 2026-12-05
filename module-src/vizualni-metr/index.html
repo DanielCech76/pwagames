@@ -109,12 +109,18 @@
     </form>
     <form id="scale-form">
       <section id="object-library" aria-label="Známé předměty">
-        <label for="reference-object">Známý předmět</label>
-        <div class="calibration-row">
-          <select id="reference-object"></select>
-          <button type="button" id="object-rotate" hidden>Otočit rozměry</button>
+        <button id="object-open" type="button" aria-haspopup="dialog">
+          <span><strong id="object-current">Vybrat předmět</strong><small id="object-current-size"></small></span><span aria-hidden="true">⌄</span>
+        </button>
+        <div id="area-actions" class="switch" hidden>
+          <button type="button" id="object-detect" aria-pressed="false">Rozpoznat</button>
+          <button type="button" id="object-manual" aria-pressed="true">Ručně</button>
+        </div>
+        <div id="object-orient" hidden>
+          <button type="button" id="object-rotate">Otočit rozměry</button>
         </div>
       </section>
+      <p id="area-message" role="status"></p>
       <div id="snap-tools" hidden>
           <div class="calibration-row">
             <button type="button" id="snap-edge">Přichytit k hraně</button>
@@ -144,20 +150,20 @@
         </div>
         <label for="known">Známá délka v cm</label>
         <input id="known" inputmode="decimal" autocomplete="off" placeholder="40">
+        <button id="object-save-length" type="button" hidden>Uložit rozměr do knihovny</button>
       </div>
       <div id="plane-dimensions" hidden>
         <label for="plane-width">Šířka v cm<input id="plane-width" inputmode="decimal" autocomplete="off"></label>
         <label for="plane-height">Výška v cm<input id="plane-height" inputmode="decimal" autocomplete="off"></label>
       </div>
-      <details id="object-editor">
-        <summary>Uložit rozměry předmětu</summary>
+      <section id="object-editor" hidden>
         <label for="object-name">Název předmětu</label>
         <input id="object-name" maxlength="80" autocomplete="off" placeholder="např. Dvířka pod dřezem">
         <div class="calibration-row">
-          <button type="button" id="object-save">Uložit rozměry</button>
+          <button type="button" id="object-save">Uložit předmět</button>
           <button type="button" id="object-delete" hidden>Odebrat z knihovny</button>
         </div>
-      </details>
+      </section>
       <p id="object-message" role="status"></p>
       <div class="actions">
         <button id="cancel-scale" type="button">Zpět</button>
@@ -194,6 +200,16 @@
       <button id="save-export" class="primary" type="submit"><svg><use href="#i-download"/></svg>Stáhnout ZIP</button>
     </div>
   </form>
+</dialog>
+<dialog id="object-dialog" aria-labelledby="object-dialog-title">
+  <h2 id="object-dialog-title">Vybrat předmět</h2>
+  <input id="object-search" type="search" placeholder="Hledat předmět" aria-label="Hledat předmět">
+  <div id="object-list"></div>
+  <div class="actions">
+    <button id="object-custom" type="button">Vlastní rozměry</button>
+    <button id="object-new" type="button" class="primary">＋ Nový předmět</button>
+  </div>
+  <form method="dialog"><button>Zavřít</button></form>
 </dialog>
 </body>
 </html>
