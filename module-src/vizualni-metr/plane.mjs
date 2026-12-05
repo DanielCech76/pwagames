@@ -157,7 +157,9 @@ function fitRectangle(pixels, widthMeters, heightMeters, intrinsics) {
     .filter(Boolean).sort((a, b) => a.cost - b.cost)[0];
   if (!fit || !Number.isFinite(fit.cost)) return null;
   const maxErrorPixels = Math.max(...rectangle.map((_, i) => Math.hypot(fit.error[2 * i], fit.error[2 * i + 1])));
-  return { meters: Math.hypot(...fit.translation) * length, maxErrorPixels, rmsErrorPixels: Math.sqrt(fit.cost / 4) };
+  return { meters: Math.hypot(...fit.translation) * length, maxErrorPixels, rmsErrorPixels: Math.sqrt(fit.cost / 4),
+    cameraFrame: { center: fit.translation.map(value => value * length), axes: fit.axes,
+      normal: vectorCross(...fit.axes) } };
 }
 
 export function rectangleCameraDistance(points, widthMeters, heightMeters, view, orientationLocked = false) {
@@ -212,4 +214,31 @@ export function planeArea(plane, points) {
   if (!(squareMeters > tolerance) || !Number.isFinite(squareMeters)) return { issue: 'outline' };
   return { squareMeters, lengths, perimeter: lengths.reduce((sum, length) => sum + length, 0),
     outside: polygon.some(point => point.outside) };
+}
+
+export function imageFromPlane(plane, x, y) {
+  const u = x / plane.widthMeters, v = y / plane.heightMeters;
+  const [a, b, c, d, e, f, g, h] = plane.matrix;
+  const solution = solve([[a - u * g, b - u * h, u - c], [d - v * g, e - v * h, v - f]]);
+  if (!solution) return null;
+  const point = { x: plane.origin.x + solution[0], y: plane.origin.y + solution[1] };
+  return projectOnPlane(plane, point) ? point : null;
+}
+
+export function planeVanishingPoints(points) {
+  const [a, b, c, d] = points.map(point => [point.x, point.y, 1]);
+  return [[a, b, d, c], [a, d, b, c]].map(([p, q, r, s]) => {
+    const [x, y, w] = vectorCross(vectorCross(p, q), vectorCross(r, s));
+    return Math.abs(w) >= 1e-8 ? { x: x / w, y: y / w } : null;
+  });
+}
+
+export function cameraPointOnPlane(view, cameraFrame, point) {
+  if (!view || !cameraFrame || !validIntrinsics(view.intrinsics, view.width, view.height)) return null;
+  const [fx, , cx, , fy, cy] = view.intrinsics;
+  const ray = [(point.x * view.width - cx) / fx, (point.y * view.height - cy) / fy, 1];
+  const slope = dot(ray, cameraFrame.normal);
+  if (Math.abs(slope) < 1e-5) return null;
+  const depth = dot(cameraFrame.center, cameraFrame.normal) / slope;
+  return depth > 0 && Number.isFinite(depth) ? ray.map(value => value * depth) : null;
 }

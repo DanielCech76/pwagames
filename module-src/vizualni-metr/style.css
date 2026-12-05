@@ -224,3 +224,24 @@ body:has(#scale-controls:not([hidden])) #scale-controls { padding-top: .55rem; }
 #segment-results { display: grid; gap: .42rem; }
 #segment-results .area-detail p + p { margin-top: .35rem; }
 .area-plane-state { display: block; font-size: .77rem; color: #b6e2bf; margin-bottom: .28rem; }
+
+#workspace-toggle[aria-pressed="true"], #grid-toggle[aria-pressed="true"] { border-color: var(--lime); color: var(--lime); }
+#surface-selection { font-size: .79rem; color: var(--muted); line-height: 1.1; }
+#surface-remove:disabled { opacity: .45; }
+.calibration-actions { margin: .25rem 0; justify-content: flex-start; }
+.calibration-actions button { min-width: 44px; }
+#grid-controls { background: #0c2118; border: 1px solid var(--line); padding: .5rem; border-radius: .6rem; }
+#grid-controls label { display: block; margin-top: .2rem; }
+#grid-controls select { margin-bottom: .28rem; }
+#grid-note { font-size: .84rem; color: var(--muted); }
+.measuring #scene { height: clamp(320px, 62dvh, 760px); }
+.measuring #result { padding-block: .4rem; }
+.measuring #result-title { font-size: 1rem; }
+.measuring #distance { margin-block: .08rem; }
+.measuring #plane-tools { margin-block: .2rem; grid-template-columns: 1fr 1fr; max-width: 36rem; align-items: center; }
+.measuring #plane-choice-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.measuring #plane-tools .switch { margin: 0; }
+@media (max-width: 430px) {
+  header { gap: .32rem; padding-inline: .5rem; }
+  header .icon { width: 37px; min-width: 37px; height: 38px; min-height: 38px; }
+}
