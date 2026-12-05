@@ -89,10 +89,22 @@
     <div class="actions">
       <button id="retake" class="primary"><svg><use href="#i-camera"/></svg><span>Nový snímek</span></button>
       <button id="scale"><svg><use href="#i-ruler"/></svg><span>Měřítko</span></button>
+      <button id="areas"><svg><use href="#i-plane"/></svg>Předměty</button>
       <button id="compare" hidden>Porovnat</button>
       <button id="range-calibrate" hidden>Kalibrace hloubky</button>
       <button id="plane-object-distance" hidden>Vzdálenost objektu</button>
     </div>
+  </section>
+  <section id="area-review" class="sheet" hidden>
+    <div class="area-header"><h2>Referenční předměty</h2><p id="area-count"></p></div>
+    <p id="area-review-note" role="status"></p>
+    <div id="area-list"></div>
+    <div class="actions area-review-actions">
+      <button id="areas-done" type="button">Hotovo</button>
+      <button id="area-add" type="button" class="primary">＋ Přidat předmět</button>
+    </div>
+    <button id="area-analyze" type="button" hidden>Spočítat hloubku</button>
+    <button id="scene-open" type="button" aria-haspopup="dialog">Profily scény</button>
   </section>
   <section id="scale-controls" class="sheet" hidden>
     <h2 id="scale-title">Měřítko</h2>
@@ -109,6 +121,7 @@
       <p id="range-draft-result" role="status"></p>
       <label class="range-switch"><input type="checkbox" id="range-enabled" checked> Použít hloubkovou kalibraci</label>
       <div id="range-points-list"></div>
+      <button id="range-scenes" type="button" aria-haspopup="dialog">Profily scény</button>
       <div class="actions">
         <button id="range-back" type="button">Zpět</button>
         <button id="range-save" class="primary" type="submit" disabled>Uložit bod</button>
@@ -217,6 +230,20 @@
     <button id="object-new" type="button" class="primary">＋ Nový předmět</button>
   </div>
   <form method="dialog"><button>Zavřít</button></form>
+</dialog>
+<dialog id="scene-dialog" aria-labelledby="scene-title">
+  <h2 id="scene-title">Profily scény</h2>
+  <p>Profil obnoví body a předměty při podobném záběru ze stejného místa.</p>
+  <div id="scene-list"></div>
+  <form id="scene-save-form">
+    <label for="scene-name">Název scény</label>
+    <input id="scene-name" type="text" required maxlength="60" placeholder="např. Kuchyň od dveří">
+    <label class="range-switch" for="scene-automatic"><input id="scene-automatic" type="checkbox"> Použít automaticky při shodě záběru</label>
+    <button id="scene-save" type="submit">Uložit aktuální profil</button>
+    <p id="scene-requirements"></p>
+  </form>
+  <p id="scene-status" role="status"></p>
+  <form method="dialog"><button class="primary">Hotovo</button></form>
 </dialog>
 </body>
 </html>

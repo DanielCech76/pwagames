@@ -174,3 +174,31 @@ body:has(#scale-controls:not([hidden])) #scale-controls { padding-top: .55rem; }
 #object-center-values[hidden], #object-center-note:empty { display: none; }
 #object-center-values dd { margin: .12rem 0 0; font-size: 1.04rem; font-weight: 700; }
 #object-center-note { margin: .4rem 0 0; color: #ffd09b; }
+
+.area-header { display: flex; align-items: baseline; justify-content: space-between; gap: .55rem; }
+#area-count { color: #d3efbe; font-size: .79rem; white-space: nowrap; }
+#area-review-note, #scene-requirements { color: var(--muted); font-size: .86rem; }
+#area-review-note:empty, #scene-status:empty, #scene-requirements:empty { display: none; }
+#area-list, #scene-list { display: grid; gap: .42rem; margin-block: .6rem; }
+.area-row { border: 1px solid var(--line); border-radius: .75rem; background: #0c2118; }
+.area-row summary { display: flex; align-items: center; gap: .48rem; min-height: 47px; padding: .38rem .55rem; cursor: pointer; list-style: none; }
+.area-row summary::-webkit-details-marker { display: none; }
+.area-row summary::after { content: '›'; padding-inline: .12rem; font-size: 1rem; }
+.area-row[open] summary::after { transform: rotate(90deg); }
+.area-marker { display: grid; place-items: center; flex: none; min-width: 1.45rem; height: 1.45rem; border-radius: .38rem; color: #0b1c12; font-weight: 750; padding-inline: .2rem; }
+.area-row-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.area-row-name small { display: block; color: var(--muted); }
+.area-row-state { font-size: .78rem; color: #bbed8e; white-space: nowrap; }
+.area-row-state[data-review] { color: #ffd19b; }
+.area-detail { padding: .15rem .55rem .55rem; }
+.area-detail p { font-size: .85rem; }
+.area-detail .actions { justify-content: start; gap: .3rem; }
+.area-detail button { min-height: 42px; padding: .44rem .62rem; }
+.area-review-actions .primary { flex: 1; }
+#scene-open, #range-scenes { margin-top: .5rem; }
+#scene-dialog p { font-size: .9rem; }
+.scene-profile-row { display: flex; gap: .4rem; align-items: stretch; }
+.scene-profile-row button:first-child { flex: 1; text-align: left; overflow-wrap: anywhere; }
+#scene-save-form > label:first-child, #scene-name { display: block; width: 100%; }
+#scene-save-form .range-switch { margin-top: .5rem; }
+#scene-save-form button { margin-top: .4rem; }
