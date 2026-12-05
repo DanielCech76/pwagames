@@ -1,7 +1,8 @@
+import { calibratePlane, planeEstimate } from '../module-src/vizualni-metr/plane.mjs';
 import { checkedInference, validIntrinsics } from '../module-src/vizualni-metr/camera-model.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contain, depthPoint, meterEstimate, referenceQuality, repeatsReference, seriesPoint, triangulate } from '../module-src/vizualni-metr/geometry.mjs';
+import { contain, depthPoint, meterEstimate, referenceQuality, repeatsReference, scaleSensitivity, seriesPoint, triangulate } from '../module-src/vizualni-metr/geometry.mjs';
 import { imageBox, initialView, zoomAt } from '../module-src/vizualni-metr/viewport.mjs';
 import { exportEntries } from '../module-src/vizualni-metr/export.mjs';
 
@@ -123,4 +124,35 @@ test('independent check detects a near-duplicate of the calibration segment in b
   const slightlyDifferent = { x: right.x + .003, y: right.y + .004 };
   assert.equal(repeatsReference([slightlyDifferent, center], ref, w, h), true);
   assert.equal(repeatsReference([right, { ...center, y: .2 }], ref, w, h), false);
+});
+
+test('rejects a scale sensitive to one map pixel even when neither anchor is on a depth edge', () => {
+  const image = view();
+  const closePoint = { x: center.x + 12 / w, y: center.y };
+  const x = Math.floor(closePoint.x * w);
+  const y = Math.floor(closePoint.y * h);
+  image.depth[y * w + x + 1] = 4.12;
+  const points = [center, closePoint];
+  assert.ok(scaleSensitivity(image, points) > .2);
+  assert.equal(referenceQuality(p => depthPoint(image, p), points, image).issue, 'unstable');
+  const stable = referenceQuality(p => depthPoint(image, p), [center, right], image);
+  assert.ok(stable.length > 0 && stable.spread < .2);
+});
+
+test('maps an oblique rectangle to meters and measures an independent diagonal on the plane', () => {
+  function photo(x, y) {
+    return { x: (.17 + .53 * x + .08 * y) / (1 + .26 * x + .11 * y),
+      y: (.21 + .05 * x + .51 * y) / (1 + .26 * x + .11 * y) };
+  }
+  const corners = [photo(0, 0), photo(1, 0), photo(1, 1), photo(0, 1)];
+  const plane = calibratePlane(corners, 2, 1.5);
+  assert.ok(plane);
+  const result = planeEstimate(plane, [photo(.1, .2), photo(.65, .75)]);
+  close(result.meters, Math.hypot(1.1, .825));
+  assert.equal(result.outside, false);
+  assert.equal(planeEstimate(plane, [photo(.1, .2), photo(1.1, .4)]).outside, true);
+  assert.equal(calibratePlane([corners[0], corners[2], corners[1], corners[3]], 2, 1.5), null);
+  const horizon = { x: plane.origin.x - 1 / plane.matrix[6], y: plane.origin.y };
+  assert.equal(planeEstimate(plane, [photo(.1, .2), horizon]).issue, 'projection');
+  assert.equal(calibratePlane(corners, 0, 1.5), null);
 });

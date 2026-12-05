@@ -150,23 +150,51 @@ export function seriesPoint(views, point) {
   return { xyz: multiply(add(estimates[0], estimates[1]), .5), edge: initial.edge, scaleRisk: initial.scaleRisk };
 }
 
-export function referenceQuality(sample, points) {
+// A one-cell change in selection is plausible even when screen coordinates are exact.
+export function scaleSensitivity(view, points) {
+  const { width, height, intrinsics, depth } = view;
+  if (!validIntrinsics(intrinsics, width, height)) return null;
+  function candidates(point) {
+    const samples = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const p = { x: point.x + dx / width, y: point.y + dy / height };
+        if (p.x < 0 || p.x >= 1 || p.y < 0 || p.y >= 1) continue;
+        const z = depth[Math.floor(p.y * height) * width + Math.floor(p.x * width)];
+        if (z > 0 && Number.isFinite(z)) samples.push(multiply(ray(p, intrinsics, width, height), z));
+      }
+    }
+    return samples;
+  }
+  const [first, second] = points.map(candidates);
+  if (first.length < 5 || second.length < 5) return null;
+  const lengths = first.flatMap(a => second.map(b => distance(a, b)));
+  const shortest = Math.min(...lengths);
+  const longest = Math.max(...lengths);
+  if (!Number.isFinite(shortest) || !Number.isFinite(longest)) return null;
+  return shortest > 0 ? longest / shortest - 1 : Infinity;
+}
+
+export function referenceQuality(sample, points, view) {
   const anchors = points.map(sample);
   const pointIndex = anchors.findIndex(item => !item || item.scaleRisk);
   if (pointIndex >= 0) return { issue: anchors[pointIndex] ? 'edge' : 'missing', pointIndex };
   const length = distance(anchors[0].xyz, anchors[1].xyz);
-  return length > 0 ? { length } : { issue: 'degenerate' };
+  if (!(length > 0)) return { issue: 'degenerate' };
+  const spread = view ? scaleSensitivity(view, points) : null;
+  if (view && spread === null) return { issue: 'sensitivity-missing' };
+  return spread > .20 ? { issue: 'unstable', spread } : { length, spread };
 }
 
-export function meterEstimate(sample, points, reference) {
+export function meterEstimate(sample, points, reference, view) {
   if (!points.length) return null;
   const selected = points.map(sample);
   if (selected.some(item => !item)) return null;
   const result = distance(selected[0].xyz, selected[1]?.xyz);
-  const quality = reference ? referenceQuality(sample, reference.points) : {};
+  const quality = reference ? referenceQuality(sample, reference.points, view) : {};
   const meters = quality.length ? result * (reference.meters / quality.length) : null;
   return { relative: result, meters: Number.isFinite(meters) ? meters : null,
-    edge: selected.some(item => item.edge), scaleIssue: quality.issue ?? null };
+    edge: selected.some(item => item.edge), scaleIssue: quality.issue ?? null, scaleSpread: quality.spread ?? null };
 }
 
 export function repeatsReference(points, reference, width, height) {

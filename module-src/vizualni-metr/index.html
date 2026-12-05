@@ -18,6 +18,7 @@
   <symbol id="i-ruler" viewBox="0 0 24 24"><path d="m2 16 14-14 6 6L8 22zM6 12l3 3m1-7 3 3m1-7 3 3"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+  <symbol id="i-plane" viewBox="0 0 24 24"><path d="M7 4h14l-4 16H3zM6 9h14m-15 6h13"/></symbol>
   <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.5 2.6c-1.2.7-1.5 1.4-1.5 2.4m0 3h.01"/></symbol>
 </svg>
 <main id="meter" hidden>
@@ -28,12 +29,14 @@
     <button id="help" class="icon" aria-label="Nápověda" title="Nápověda"><svg><use href="#i-help"/></svg></button>
   </header>
   <div id="capture-tabs" class="switch" aria-label="Způsob fotografování">
-    <button data-mode="single" aria-pressed="true"><svg><use href="#i-camera"/></svg>Jeden snímek</button>
-    <button data-mode="series" aria-pressed="false"><svg><use href="#i-series"/></svg>Série</button>
+    <button data-capture="single" aria-pressed="true"><svg><use href="#i-camera"/></svg>Jeden snímek</button>
+    <button data-capture="series" aria-pressed="false"><svg><use href="#i-series"/></svg>Série</button>
+    <button data-capture="plane" aria-pressed="false"><svg><use href="#i-plane"/></svg>Rovina</button>
   </div>
   <div id="measure-tabs" class="switch" aria-label="Typ měření" hidden>
     <button data-mode="camera" aria-pressed="true"><svg><use href="#i-camera"/></svg>Od kamery</button>
     <button data-mode="pair" aria-pressed="false"><svg><use href="#i-points"/></svg>Bod–bod</button>
+    <button data-mode="plane" aria-pressed="false"><svg><use href="#i-plane"/></svg>Rovina</button>
   </div>
   <section id="scene" aria-label="Obraz kamery">
     <video id="video" playsinline muted hidden></video>
@@ -71,17 +74,23 @@
     <p id="quality"></p>
     <div class="actions">
       <button id="retake" class="primary"><svg><use href="#i-camera"/></svg><span>Nový snímek</span></button>
-      <button id="scale"><svg><use href="#i-ruler"/></svg>Měřítko</button>
+      <button id="scale"><svg><use href="#i-ruler"/></svg><span>Měřítko</span></button>
       <button id="compare" hidden>Porovnat</button>
     </div>
   </section>
   <section id="scale-controls" class="sheet" hidden>
-    <h2>Měřítko</h2>
-    <p>Označte dva konce známé délky na dobře viditelném povrchu blízko měřených bodů.</p>
+    <h2 id="scale-title">Měřítko</h2>
+    <p id="scale-instruction">Označte dva konce známé délky na dobře viditelném povrchu blízko měřených bodů.</p>
     <p id="scale-quality" role="status"></p>
     <form id="scale-form">
-      <label for="known">Známá délka v cm</label>
-      <input id="known" inputmode="decimal" autocomplete="off" placeholder="40" required>
+      <div id="depth-dimension">
+        <label for="known">Známá délka v cm</label>
+        <input id="known" inputmode="decimal" autocomplete="off" placeholder="40">
+      </div>
+      <div id="plane-dimensions" hidden>
+        <label for="plane-width">Šířka v cm<input id="plane-width" inputmode="decimal" autocomplete="off"></label>
+        <label for="plane-height">Výška v cm<input id="plane-height" inputmode="decimal" autocomplete="off"></label>
+      </div>
       <div class="actions">
         <button id="cancel-scale" type="button">Zpět</button>
         <button id="apply-scale" class="primary" type="submit" disabled>Použít rozměr</button>
