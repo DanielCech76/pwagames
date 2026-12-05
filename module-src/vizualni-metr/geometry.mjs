@@ -1,3 +1,5 @@
+import { validIntrinsics } from './camera-model.mjs';
+
 const add = (a, b) => a.map((v, i) => v + b[i]);
 const subtract = (a, b) => a.map((v, i) => v - b[i]);
 const multiply = (a, s) => a.map(v => v * s);
@@ -23,7 +25,7 @@ export function depthPoint(view, point) {
   const x = clamp(Math.floor(point.x * width), 0, width - 1);
   const y = clamp(Math.floor(point.y * height), 0, height - 1);
   const z = depth[y * width + x];
-  if (!(Number.isFinite(z) && z > 0) || !(intrinsics[0] > 0 && intrinsics[4] > 0)) return null;
+  if (!(Number.isFinite(z) && z > 0) || !validIntrinsics(intrinsics, width, height)) return null;
   const neighbors = [];
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
@@ -31,8 +33,19 @@ export function depthPoint(view, point) {
       if (value > 0 && Number.isFinite(value)) neighbors.push(value);
     }
   }
+  const wider = [];
+  for (let dy = -3; dy <= 3; dy++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      const value = depth[clamp(y + dy, 0, height - 1) * width + clamp(x + dx, 0, width - 1)];
+      if (value > 0 && Number.isFinite(value)) wider.push(value);
+    }
+  }
+  wider.sort((a, b) => a - b);
+  const low = wider[Math.round((wider.length - 1) * .1)];
+  const high = wider[Math.round((wider.length - 1) * .9)];
+  const edge = (Math.max(...neighbors) - Math.min(...neighbors)) / z > .18;
   return { xyz: multiply(ray(point, intrinsics, width, height), z),
-    edge: (Math.max(...neighbors) - Math.min(...neighbors)) / z > .18 };
+    edge, scaleRisk: edge || wider.length < 40 || (high - low) / z > .055 };
 }
 
 function toWorldDirection(view, v) {
@@ -56,6 +69,7 @@ function project(view, camera) {
 }
 
 export function triangulate(first, point, second, match) {
+  if (![first, second].every(view => validIntrinsics(view.intrinsics, view.width, view.height))) return null;
   const a = cameraCenter(first), b = cameraCenter(second);
   const u = unit(toWorldDirection(first, ray(point, first.intrinsics, first.width, first.height)));
   const v = unit(toWorldDirection(second, ray(match, second.intrinsics, second.width, second.height)));
@@ -133,7 +147,15 @@ export function seriesPoint(views, point) {
   }
   if (estimates.length !== others.length || estimates.length < 2) return null;
   if (distance(estimates[0], estimates[1]) > .22 * norm(estimates[0])) return null;
-  return { xyz: multiply(add(estimates[0], estimates[1]), .5), edge: initial.edge };
+  return { xyz: multiply(add(estimates[0], estimates[1]), .5), edge: initial.edge, scaleRisk: initial.scaleRisk };
+}
+
+export function referenceQuality(sample, points) {
+  const anchors = points.map(sample);
+  const pointIndex = anchors.findIndex(item => !item || item.scaleRisk);
+  if (pointIndex >= 0) return { issue: anchors[pointIndex] ? 'edge' : 'missing', pointIndex };
+  const length = distance(anchors[0].xyz, anchors[1].xyz);
+  return length > 0 ? { length } : { issue: 'degenerate' };
 }
 
 export function meterEstimate(sample, points, reference) {
@@ -141,9 +163,17 @@ export function meterEstimate(sample, points, reference) {
   const selected = points.map(sample);
   if (selected.some(item => !item)) return null;
   const result = distance(selected[0].xyz, selected[1]?.xyz);
-  const anchors = reference?.points.map(sample);
-  const length = anchors?.every(Boolean) && distance(anchors[0].xyz, anchors[1].xyz);
-  const meters = length > 0 ? result * (reference.meters / length) : null;
+  const quality = reference ? referenceQuality(sample, reference.points) : {};
+  const meters = quality.length ? result * (reference.meters / quality.length) : null;
   return { relative: result, meters: Number.isFinite(meters) ? meters : null,
-    edge: [...selected, ...(anchors?.filter(Boolean) ?? [])].some(item => item.edge) };
+    edge: selected.some(item => item.edge), scaleIssue: quality.issue ?? null };
+}
+
+export function repeatsReference(points, reference, width, height) {
+  if (points.length !== 2 || !reference) return false;
+  const tolerance = Math.max(width, height) * .015;
+  const near = (a, b) => Math.hypot((a.x - b.x) * width, (a.y - b.y) * height) <= tolerance;
+  const [a, b] = points;
+  const [r, s] = reference.points;
+  return (near(a, r) && near(b, s)) || (near(a, s) && near(b, r));
 }

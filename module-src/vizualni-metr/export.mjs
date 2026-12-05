@@ -4,7 +4,7 @@ export function analysisPrompt() {
   return `Projdi diagnostický ZIP z modulu Vizuální metr a zhodnoť, co fungovalo a kde se měření rozchází s očekáváním.
 
 1. Začni souborem stav.json. Popiš režim, zdroj měřítka, pořadí snímků, vybrané body a dostupné výsledky. Souřadnice jsou relativní k celému prvnímu snímku, s počátkem vlevo nahoře. Přiblížení náhledu jejich význam nemění.
-2. Využij poznámku uživatele a případné známé vzdálenosti. Porovnej výsledek od kamery a mezi body z jednoho snímku a série, pokud jsou dostupné. Kde chybí nezávislá referenční vzdálenost, nevyvozuj absolutní přesnost.
+2. Využij poznámku uživatele a pole verifiedMeters, pokud obsahuje vzdálenost změřenou nezávisle podle pásma. Porovnej výsledek od kamery a mezi body z jednoho snímku a série, pokud jsou dostupné. Kde chybí nezávislá referenční vzdálenost, nevyvozuj absolutní přesnost.
 3. Prohlédni snímky v uvedeném pořadí. Prověř zejména polohu referenčních a měřicích bodů, hloubkové hrany, zakrytí, texturu, překryv záběrů a boční posun kamery. V adresáři hloubka jsou dostupné surové odhady DA3. Rozměry, formát souborů a matice kamer jsou ve stav.json.
 4. Odděl pozorované výsledky od hypotéz. Rozliš chybu výběru bodu, chybu měřítka, omezení modelu a případné selhání snímání nebo výpočtu. Využij časy a stavové události, pokud vysvětlují problém.
 5. Navrhni nejvýše tři konkrétní úpravy nebo opakovací testy podle dopadu. U každého uveď, jak poznáme zlepšení na stejných nebo srovnatelných snímcích.

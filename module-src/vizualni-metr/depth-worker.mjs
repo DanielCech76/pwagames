@@ -1,4 +1,5 @@
 import { MODEL, RUNTIME_VERSION } from './depth-config.mjs';
+import { checkedInference } from './camera-model.mjs';
 
 const CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@' + RUNTIME_VERSION + '/dist/';
 const CACHE = 'vizualni-metr-da3-v1';
@@ -100,38 +101,38 @@ async function analyze(frames) {
   });
   const input = new runtime.Tensor('float32', pixels, [1, frames.length, 3, height, width]);
   const start = performance.now();
-  let output;
-  try {
-    output = await session.run({ pixel_values: input }, ['predicted_depth', 'intrinsics', 'extrinsics']);
-  } catch (error) {
-    if (backend === 'CPU / WASM') throw error;
-    progress('Výpočet přes WebGPU selhal. Zkouším CPU…');
+  async function run() {
+    const output = await session.run({ pixel_values: input }, ['predicted_depth', 'intrinsics', 'extrinsics']);
+    try {
+      return grays.map((gray, i) => ({
+        width, height, gray,
+        depth: output.predicted_depth.data.slice(i * size, (i + 1) * size),
+        intrinsics: output.intrinsics.data.slice(i * 9, (i + 1) * 9),
+        extrinsics: output.extrinsics.data.slice(i * 12, (i + 1) * 12)
+      }));
+    } finally {
+      Object.values(output).forEach(tensor => tensor.dispose());
+    }
+  }
+
+  async function retryOnCpu(error) {
+    progress(error.code === 'camera-geometry' ? error.message + ' Opakuji výpočet na CPU…' :
+      'Výpočet přes WebGPU selhal. Zkouším CPU…');
     await session.release();
+    session = null;
     const cache = await caches.open(CACHE);
     const hit = await cache.match(MODEL);
     const response = hit ?? await fetch(MODEL);
     if (!response.ok) throw new Error('Model není k dispozici.');
     session = await runtime.InferenceSession.create(await response.arrayBuffer(), { executionProviders: ['wasm'] });
     backend = 'CPU / WASM';
-    output = await session.run({ pixel_values: input }, ['predicted_depth', 'intrinsics', 'extrinsics']);
+  }
+
+  try {
+    const views = await checkedInference(run, backend === 'CPU / WASM' ? null : retryOnCpu);
+    return { views, ms: performance.now() - start, backend };
   } finally {
     input.dispose();
-  }
-  const ms = performance.now() - start;
-  try {
-    const views = grays.map((gray, i) => ({
-      width, height, gray,
-      depth: output.predicted_depth.data.slice(i * size, (i + 1) * size),
-      intrinsics: output.intrinsics.data.slice(i * 9, (i + 1) * 9),
-      extrinsics: output.extrinsics.data.slice(i * 12, (i + 1) * 12)
-    }));
-    if (views.some(view => !(view.intrinsics[0] > 0 && view.intrinsics[4] > 0
-      && view.depth.some(value => value > 0 && Number.isFinite(value))))) {
-      throw new Error('Model nevrátil použitelnou hloubku.');
-    }
-    return { views, ms, backend };
-  } finally {
-    Object.values(output).forEach(tensor => tensor.dispose());
   }
 }
 
@@ -153,6 +154,6 @@ self.onmessage = async ({ data: { frames } }) => {
     }
     self.postMessage({ type: 'done' });
   } catch (error) {
-    self.postMessage({ type: 'error', message: error.message });
+    self.postMessage({ type: 'error', message: error.message, code: error.code });
   }
 };
