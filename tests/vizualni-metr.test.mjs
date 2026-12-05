@@ -6,7 +6,7 @@ import { snapEdge, snapRectangle } from '../module-src/vizualni-metr/edge-snap.m
 import { edgeReferenceQuality, preferredSurfaceSide } from '../module-src/vizualni-metr/edge-depth.mjs';
 import { calibrateSegments, combineScales } from '../module-src/vizualni-metr/calibration.mjs';
 import { createDepthMap } from '../module-src/vizualni-metr/depth-map.mjs';
-import { calibratePlane, planeArea, planeEstimate, rectangleCameraDistance } from '../module-src/vizualni-metr/plane.mjs';
+import { calibratePlane, cameraPointOnPlane, imageFromPlane, planeArea, planeEstimate, planeVanishingPoints, rectangleCameraDistance } from '../module-src/vizualni-metr/plane.mjs';
 import { detectObjectArea, sampleArea } from '../module-src/vizualni-metr/area-detect.mjs';
 import { checkedInference, validIntrinsics } from '../module-src/vizualni-metr/camera-model.mjs';
 import test from 'node:test';
@@ -479,4 +479,25 @@ test('respects a manually assigned width edge when estimating a rectangular pose
   const automatic = rectangleCameraDistance(corners, .21, .297, view);
   assert.equal(automatic?.rotated, true);
   assert.ok(declared.rmsErrorPixels > automatic.rmsErrorPixels);
+});
+
+test('projects a metric grid with correct vanishing points and intersects a calibrated camera ray', () => {
+  const view = { width: 320, height: 240, intrinsics: [290, 0, 160, 0, 290, 120, 0, 0, 1] };
+  const theta = .4, cosine = Math.cos(theta), sine = Math.sin(theta);
+  const corners = [[-.25, -.35], [.25, -.35], [.25, .35], [-.25, .35]].map(([x, y]) => ({
+    x: (160 + 290 * x * cosine / (2 - x * sine)) / 320,
+    y: (120 + 290 * y / (2 - x * sine)) / 240
+  }));
+  const plane = calibratePlane(corners, .5, .7);
+  const image = imageFromPlane(plane, .25, .35);
+  close(image.x, .5);
+  close(image.y, .5);
+  const [vx, vy] = planeVanishingPoints(corners);
+  close(vx.x, (160 - 290 * cosine / sine) / 320);
+  close(vx.y, .5);
+  assert.equal(vy, null);
+  const pose = rectangleCameraDistance(corners, .5, .7, view, true);
+  const xyz = cameraPointOnPlane(view, pose.cameraFrame, image);
+  close(xyz[2], 2);
+  assert.equal(cameraPointOnPlane(view, pose.cameraFrame, vx), null);
 });
