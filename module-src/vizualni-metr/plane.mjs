@@ -160,7 +160,7 @@ function fitRectangle(pixels, widthMeters, heightMeters, intrinsics) {
   return { meters: Math.hypot(...fit.translation) * length, maxErrorPixels, rmsErrorPixels: Math.sqrt(fit.cost / 4) };
 }
 
-export function rectangleCameraDistance(points, widthMeters, heightMeters, view) {
+export function rectangleCameraDistance(points, widthMeters, heightMeters, view, orientationLocked = false) {
   const plane = view && calibratePlane(points, widthMeters, heightMeters);
   if (!plane) return null;
   const { intrinsics, width, height } = view;
@@ -176,11 +176,40 @@ export function rectangleCameraDistance(points, widthMeters, heightMeters, view)
   if (!center) return null;
   const point = { x: center[0] + plane.origin.x, y: center[1] + plane.origin.y };
   const declared = fitRectangle(pixels, widthMeters, heightMeters, intrinsics);
-  const swapped = widthMeters === heightMeters ? null : fitRectangle(pixels, heightMeters, widthMeters, intrinsics);
+  const swapped = orientationLocked || widthMeters === heightMeters ? null : fitRectangle(pixels, heightMeters, widthMeters, intrinsics);
   const tolerance = Math.max(1.8, shortest * .12);
   const usable = fit => fit && fit.maxErrorPixels <= tolerance;
   const rotated = Boolean(usable(swapped) && (!usable(declared) || swapped.rmsErrorPixels + .25 < declared.rmsErrorPixels));
   const best = rotated ? swapped : declared;
   if (!usable(best)) return null;
   return { ...best, point, rotated, alternatives: { declared, swapped } };
+}
+
+export function planeArea(plane, points) {
+  if (!plane || points.length < 3) return null;
+  const polygon = points.map(point => projectOnPlane(plane, point));
+  if (polygon.some(point => !point)) return { issue: 'projection' };
+  const edges = polygon.map((point, i) => [point, polygon[(i + 1) % polygon.length]]);
+  const lengths = edges.map(([a, b]) => Math.hypot(a.x - b.x, a.y - b.y));
+  const tolerance = 1e-8;
+  if (lengths.some(length => length <= tolerance)) return { issue: 'outline' };
+  const onEdge = (p, a, b) => p.x >= Math.min(a.x, b.x) - tolerance && p.x <= Math.max(a.x, b.x) + tolerance &&
+    p.y >= Math.min(a.y, b.y) - tolerance && p.y <= Math.max(a.y, b.y) + tolerance;
+  function intersects([a, b], [c, d]) {
+    const abC = cross(a, b, c), abD = cross(a, b, d);
+    const cdA = cross(c, d, a), cdB = cross(c, d, b);
+    if (abC * abD < 0 && cdA * cdB < 0) return true;
+    return Math.abs(abC) <= tolerance && onEdge(c, a, b) || Math.abs(abD) <= tolerance && onEdge(d, a, b) ||
+      Math.abs(cdA) <= tolerance && onEdge(a, c, d) || Math.abs(cdB) <= tolerance && onEdge(b, c, d);
+  }
+  for (const [i, edge] of edges.entries()) {
+    const [a, b] = edge, c = edges[(i + 1) % edges.length][1];
+    if (Math.abs(cross(a, b, c)) <= tolerance && (onEdge(a, b, c) || onEdge(c, a, b))) return { issue: 'outline' };
+    if (edges.slice(i + 2).some((other, offset) =>
+      !(i === 0 && i + 2 + offset === edges.length - 1) && intersects(edge, other))) return { issue: 'outline' };
+  }
+  const squareMeters = Math.abs(edges.reduce((sum, [a, b]) => sum + a.x * b.y - a.y * b.x, 0)) / 2;
+  if (!(squareMeters > tolerance) || !Number.isFinite(squareMeters)) return { issue: 'outline' };
+  return { squareMeters, lengths, perimeter: lengths.reduce((sum, length) => sum + length, 0),
+    outside: polygon.some(point => point.outside) };
 }

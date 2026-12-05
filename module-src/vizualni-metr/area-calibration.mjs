@@ -8,7 +8,7 @@ const agreement = 1.18;
 export function compareArea(reference, view, manual, manualEnabled) {
   if (!view) return { pose: null, factor: null, issue: 'waiting' };
   const { points, calibration } = reference;
-  const pose = rectangleCameraDistance(points, calibration.widthMeters, calibration.heightMeters, view);
+  const pose = rectangleCameraDistance(points, calibration.widthMeters, calibration.heightMeters, view, reference.orientationLocked);
   if (!pose) return { pose: null, factor: null, issue: 'pose' };
   const center = depthPoint(view, pose.point);
   const relative = center ? Math.hypot(...center.xyz) : null;
@@ -20,7 +20,7 @@ export function compareArea(reference, view, manual, manualEnabled) {
     return Math.hypot((point.x - next.x) * view.width, (point.y - next.y) * view.height);
   }));
   const weight = Math.min(1, shortestSide / 45) / (1 + pose.rmsErrorPixels) * (center?.scaleRisk ? .5 : 1);
-  return { pose, point: pose.point, perspectiveMeters: pose.meters, manualMeters, differenceMeters,
+  return { pose, point: pose.point, relative, perspectiveMeters: pose.meters, manualMeters, differenceMeters,
     manualEnabled: Boolean(manualEnabled && manual?.factor), conflict, weight,
     factor: relative ? pose.meters / relative : null,
     issue: conflict ? 'manual' : !relative ? 'depth' : center.edge ? 'edge' : null };
