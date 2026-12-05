@@ -1,3 +1,5 @@
+import { calibrateSegments, combineScales } from '../module-src/vizualni-metr/calibration.mjs';
+import { createDepthMap } from '../module-src/vizualni-metr/depth-map.mjs';
 import { calibratePlane, planeEstimate } from '../module-src/vizualni-metr/plane.mjs';
 import { checkedInference, validIntrinsics } from '../module-src/vizualni-metr/camera-model.mjs';
 import test from 'node:test';
@@ -155,4 +157,37 @@ test('maps an oblique rectangle to meters and measures an independent diagonal o
   const horizon = { x: plane.origin.x - 1 / plane.matrix[6], y: plane.origin.y };
   assert.equal(planeEstimate(plane, [photo(.1, .2), horizon]).issue, 'projection');
   assert.equal(calibratePlane(corners, 0, 1.5), null);
+});
+
+test('independent scales need a consistent majority and retain an outlier for inspection', () => {
+  const values = [1, 1.03, 1.6].map((factor, index) => ({ factor, index }));
+  const result = combineScales(values);
+  close(result.factor, 1.015);
+  assert.deepEqual(result.segments.map(item => item.accepted), [true, true, false]);
+  assert.equal(combineScales([values[0], values[2]]).issue, 'disagreement');
+  assert.equal(combineScales([values[0]]).factor, 1);
+});
+
+test('manual matches in other frames set scale from the triangulated segment', () => {
+  const views = [view(), view(.2), view(.4)];
+  const points = [center, right];
+  const matches = [10, 20].map(shift => points.map(p => ({ ...p, x: p.x - shift / w })));
+  const result = calibrateSegments(views, [{ meters: .5, points, matches }]);
+  close(result.factor, .5);
+  assert.equal(calibrateSegments(views, [{ meters: .5, points, matches: [[], []] }]).factor, null);
+  const mismatch = matches[1].map(point => ({ ...point, y: point.y + .2 }));
+  assert.equal(calibrateSegments(views, [{ meters: .5, points, matches: [matches[0], mismatch] }]).factor, null);
+});
+
+test('annotates range along the camera ray, with metric color only when calibrated', () => {
+  const image = view();
+  const relative = createDepthMap(image);
+  const metric = createDepthMap(image, 2);
+  assert.equal(relative.metric, false);
+  assert.equal(metric.metric, true);
+  assert.ok(relative.far > relative.near);
+  close(metric.far, 2 * relative.far);
+  assert.deepEqual(metric.pixels, relative.pixels);
+  image.depth.fill(0);
+  assert.equal(createDepthMap(image), null);
 });

@@ -127,20 +127,28 @@ function track(source, target, point, prediction, radius) {
   return { x: (best.x + .5) / target.width, y: (best.y + .5) / target.height };
 }
 
+export function suggestCorrespondence(first, second, point) {
+  const initial = depthPoint(first, point);
+  if (!initial) return null;
+  const world = add(cameraCenter(first), toWorldDirection(first, initial.xyz));
+  const camera = toCamera(second, world);
+  if (!(camera[2] > 0)) return null;
+  const prediction = project(second, camera);
+  if (!Number.isFinite(prediction.x) || !Number.isFinite(prediction.y)) return null;
+  const match = track(first, second, point, prediction, 12);
+  if (!match) return null;
+  const back = track(second, first, match, point, 5);
+  return back && Math.hypot((back.x - point.x) * first.width, (back.y - point.y) * first.height) <= 2.5 ? match : null;
+}
+
 export function seriesPoint(views, point) {
   const [first, ...others] = views;
   const initial = depthPoint(first, point);
   if (!initial) return null;
-  const world = add(cameraCenter(first), toWorldDirection(first, initial.xyz));
   const estimates = [];
   for (const second of others) {
-    const camera = toCamera(second, world);
-    if (!(camera[2] > 0)) continue;
-    const prediction = project(second, camera);
-    const match = track(first, second, point, prediction, 12);
+    const match = suggestCorrespondence(first, second, point);
     if (!match) continue;
-    const back = track(second, first, match, point, 5);
-    if (!back || Math.hypot((back.x - point.x) * first.width, (back.y - point.y) * first.height) > 2.5) continue;
     const xyz = triangulate(first, point, second, match);
     if (!xyz || xyz[2] / initial.xyz[2] < .45 || xyz[2] / initial.xyz[2] > 2.2) continue;
     estimates.push(xyz);
