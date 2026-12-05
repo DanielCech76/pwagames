@@ -8,7 +8,7 @@ import { createDepthMap } from './depth-map.mjs';
 import { calibratePlane, planeEstimate, rectangleCameraDistance } from './plane.mjs';
 import { depthPoint, referenceQuality, repeatsReference, seriesPoint, suggestCorrespondence } from './geometry.mjs';
 import { imageBox, initialView, MAX_ZOOM, zoomAt } from './viewport.mjs';
-import { exportEntries } from './export.mjs';
+import { exportEntries, snapshotFrame } from './export.mjs';
 import { INPUT_LONG_EDGE } from './depth-config.mjs';
 
 const $ = id => document.getElementById(id);
@@ -68,6 +68,8 @@ let segmentFrames = [];
 let showDepth = false;
 let overlayCache;
 let calibrationCache;
+let poseCache;
+let objectComparisonCache;
 let planeReference;
 let scaling = false;
 let worker;
@@ -147,7 +149,7 @@ function frameFrom(source, width, height) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(width * scale);
   canvas.height = Math.round(height * scale);
-  canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+  canvas.getContext('2d', { willReadFrequently: true }).drawImage(source, 0, 0, canvas.width, canvas.height);
   return canvas;
 }
 
@@ -175,7 +177,16 @@ function acceptFrame(image, source) {
     status('Záběry se téměř neliší nebo mají jiný výřez. Posuňte telefon do strany a zachovejte orientaci.');
     return;
   }
-  captures.push({ image, source });
+  const pixels = image.getContext('2d').getImageData(0, 0, image.width, image.height).data;
+  const firstVisible = pixels.findIndex((value, i) => i % 4 === 3 && value > 0);
+  if (firstVisible < 0) {
+    status('Snímek je prázdný. Pořiďte nový snímek nebo vyberte jinou fotografii.');
+    return;
+  }
+  const witness = Math.floor(firstVisible / 4);
+  const snapshot = snapshotFrame(image, { x: witness % image.width, y: Math.floor(witness / image.width) })
+    .catch(() => null);
+  captures.push({ image, source, snapshot });
   log('capture', source + ' · ' + captures.length);
   if (captureMode === 'series' && captures.length < 3) {
     status();
@@ -287,7 +298,7 @@ function reset(keepCamera = false) {
   clearSnap();
   snapPixels = undefined;
   showDepth = false;
-  overlayCache = calibrationCache = undefined;
+  overlayCache = calibrationCache = poseCache = objectComparisonCache = undefined;
   pointers.clear();
   gesture = undefined;
   view = initialView();
@@ -309,14 +320,12 @@ function reset(keepCamera = false) {
 }
 
 function calibrations() {
-  if (!calibrationCache || calibrationCache.single !== single || calibrationCache?.series !== series ||
-      calibrationCache?.references !== references || calibrationCache?.plane !== planeReference ||
-      calibrationCache?.useObject !== appliedObjectDepth) {
-    const pose = appliedObjectDepth && knownObjectPose();
-    const depth = pose && depthPoint(single.views[0], pose.point);
-    const objectFactor = depth ? pose.meters / Math.hypot(...depth.xyz) : null;
+  const object = appliedObjectDepth && objectComparison();
+  if (!calibrationCache || calibrationCache.single !== single || calibrationCache.series !== series ||
+      calibrationCache.references !== references || calibrationCache.object !== object) {
+    const objectFactor = object && !object.conflict ? object.factor : null;
     const one = calibrateSegments(single?.views, references);
-    calibrationCache = { single, series, references, plane: planeReference, useObject: appliedObjectDepth,
+    calibrationCache = { single, series, references, object,
       one: Number.isFinite(objectFactor) && objectFactor > 0 ? { factor: objectFactor, segments: one?.segments ?? [],
         issue: null, object: true } : one, multi: calibrateSegments(series?.views, references) };
   }
@@ -537,16 +546,7 @@ function render() {
   $('range-calibrate').hidden = !measuring || planarMode || !single;
   $('plane-object-distance').hidden = !measuring || !planarMode || !planeReference || Boolean(single);
   $('plane-object-distance').disabled = busy;
-  $('plane-object-result').hidden = !measuring || !planarMode || !planeReference;
-  $('plane-object-result').textContent = '';
-  if (measuring && planarMode && planeReference) {
-    const pose = knownObjectPose();
-    $('plane-object-result').textContent = pose ?
-      'Střed ' + (planeReference.name ? 'předmětu „' + planeReference.name + '“' : 'obdélníku') +
-        ' od kamery ' + formatted(pose.meters) + ' · odhad z perspektivy' :
-      single ? 'Vzdálenost předmětu od kamery nelze z těchto rohů spolehlivě určit.' :
-      objectDistanceRequested && busy ? 'Připravuji odhad parametrů kamery…' : '';
-  }
+  renderObjectComparison(measuring);
   $('scale-form').hidden = rangeEditing;
   $('range-form').hidden = !rangeEditing;
   $('scale-title').textContent = rangeEditing ? 'Kalibrace hloubky' : objectEditing && !selectedObject() && planarMode ? 'Nový předmět' : 'Měřítko';
@@ -623,7 +623,7 @@ function render() {
     }
     if (series && !calibration.multi?.factor && !(rangeEnabled && rangeCalibrations().multi?.factor)) notes.push('Pro výsledek série uložte shodné konce úseků v dalších záběrech.');
     else if (series && !useSeries && points.length) notes.push('Měřicí body série se neshodují. Zkuste lépe rozpoznatelný detail.');
-    if (appliedObjectDepth && !calibration.one?.object && !busy) notes.push('Z plochy se nepodařilo ověřit vzdálenost předmětu. Měřítko z předmětu nebylo použito.');
+    if (appliedObjectDepth && !calibration.one?.object && !busy && !objectComparison()?.conflict) notes.push('Z plochy se nepodařilo ověřit vzdálenost předmětu. Měřítko z předmětu nebylo použito.');
     if (best?.edge) notes.push('Bod leží u hloubkové hrany. Zkuste klepnout těsně uvnitř povrchu.');
     $('quality').textContent = notes.join(' ');
     $('compare').hidden = !single;
@@ -852,7 +852,9 @@ $('export-form').onsubmit = async event => {
     } : null,
     planeReference: planeReference ? { points: focusPoints(planeReference.points),
       widthMeters: planeReference.calibration.widthMeters, heightMeters: planeReference.calibration.heightMeters,
-      name: planeReference.name ?? null, snapOrigin: planeReference.snapOrigin ?? null, recognition: planeReference.automatic ? 'automatic' : 'manual', appliedToDepth: appliedObjectDepth && Boolean(calibrations().one?.object), cameraPose: knownObjectPose() } : null,
+      name: planeReference.name ?? null, snapOrigin: planeReference.snapOrigin ?? null,
+      recognition: planeReference.automatic ? 'automatic' : 'manual',
+      appliedToDepth: Boolean(calibrations().one?.object), cameraPose: knownObjectPose(), centerComparison: objectComparison() } : null,
     planeDraft: scaling && measureMode === 'plane' ? { points: focusPoints(anchors),
       widthCentimeters: $('plane-width').value, heightCentimeters: $('plane-height').value,
       name: activeReferenceName(), placementMode: objectAreaMode,
@@ -877,7 +879,9 @@ $('export-form').onsubmit = async event => {
     $('export-status').textContent = 'ZIP je připravený ke stažení.';
   } catch (error) {
     console.warn('Vizuální metr – export:', error);
-    $('export-status').textContent = 'Export se nepodařil. Zkuste ho spustit znovu.';
+    $('export-status').textContent = error.code === 'snapshot' ?
+      'Snímek chybí. Pořiďte ho znovu a opakujte měření.' :
+      'Export se nepodařil. Zkuste ho spustit znovu.';
   } finally {
     button.disabled = false;
   }
@@ -1209,8 +1213,55 @@ $('range-form').onsubmit = event => {
 
 function knownObjectPose() {
   if (!planeReference || !single) return null;
-  const { points: corners, calibration } = planeReference;
-  return rectangleCameraDistance(corners, calibration.widthMeters, calibration.heightMeters, single.views[0]);
+  if (poseCache?.reference !== planeReference || poseCache?.single !== single) {
+    const { points: corners, calibration } = planeReference;
+    const pose = rectangleCameraDistance(corners, calibration.widthMeters, calibration.heightMeters, single.views[0]);
+    poseCache = { reference: planeReference, single, pose };
+  }
+  return poseCache.pose;
+}
+
+function objectComparison() {
+  const pose = knownObjectPose();
+  if (!pose) return null;
+  if (objectComparisonCache?.pose !== pose || objectComparisonCache.references !== rangeReferences ||
+      objectComparisonCache.enabled !== rangeEnabled) {
+    const view = single.views[0];
+    const sample = point => depthPoint(view, point);
+    const center = sample(pose.point);
+    const relative = center ? Math.hypot(...center.xyz) : null;
+    const fit = calibrateRanges(sample, rangeReferences);
+    const manualMeters = relative && fit?.factor ? relative * fit.factor : null;
+    const differenceMeters = manualMeters == null ? null : Math.abs(pose.meters - manualMeters);
+    const conflict = Boolean(rangeEnabled && manualMeters && differenceMeters >= .15 && differenceMeters / manualMeters >= .20);
+    const comparison = { point: pose.point, perspectiveMeters: pose.meters, manualMeters, differenceMeters,
+      manualEnabled: rangeEnabled && Boolean(fit?.factor), conflict, factor: relative ? pose.meters / relative : null };
+    objectComparisonCache = { pose, references: rangeReferences, enabled: rangeEnabled, comparison };
+  }
+  return objectComparisonCache.comparison;
+}
+
+function renderObjectComparison(measuring) {
+  const panel = $('plane-object-result');
+  const pose = measuring && knownObjectPose();
+  const waiting = objectDistanceRequested && busy;
+  panel.hidden = !measuring || !planeReference || !(single || waiting);
+  if (panel.hidden) return;
+  const comparison = pose ? objectComparison() : null;
+  $('object-center-title').textContent = planeReference.name ?
+    'Střed předmětu „' + planeReference.name + '“ od kamery' : 'Střed obdélníku od kamery';
+  $('object-center-values').hidden = !comparison;
+  $('object-perspective').textContent = comparison ? formatted(comparison.perspectiveMeters) : '—';
+  $('object-manual-distance').textContent = comparison?.manualMeters != null ? formatted(comparison.manualMeters) : '—';
+  $('object-manual-label').textContent = comparison?.manualMeters != null && !comparison.manualEnabled ?
+    'Ruční kalibrace (vypnutá)' : 'Ruční kalibrace';
+  const messages = [];
+  if (comparison?.conflict) messages.push('Rozdíl ' + length.format(comparison.differenceMeters) +
+    ' m. Pro měření zůstává ruční kalibrace.');
+  if (pose?.rotated) messages.push('Pro perspektivní odhad byly rozměry otočeny.');
+  if (!pose) messages.push(single ? 'Z těchto rohů nelze spolehlivě vypočítat perspektivní vzdálenost.' :
+    'Připravuji odhad parametrů kamery…');
+  $('object-center-note').textContent = messages.join(' ');
 }
 
 $('plane-object-distance').onclick = () => {

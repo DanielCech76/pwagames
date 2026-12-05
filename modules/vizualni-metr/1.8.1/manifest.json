@@ -1,0 +1,120 @@
+{
+  "format": 1,
+  "id": "vizualni-metr",
+  "version": "1.8.1",
+  "apiVersion": 1,
+  "minCoreVersion": "2.1.2",
+  "maxCoreMajor": 2,
+  "dataSchema": 1,
+  "name": "Vizuální metr",
+  "description": "Odhad vzdálenosti od kamery a mezi dvěma body z fotky nebo série snímků.",
+  "icon": "📏",
+  "theme": "green",
+  "permissions": [
+    "Kamera (až po zapnutí)"
+  ],
+  "fullscreen": false,
+  "entry": "index.html",
+  "files": [
+    {
+      "path": "LICENSE-fflate.txt",
+      "size": 1069,
+      "sha256": "805f6cb28bb8b6d3a0badd83c93bccd9671fa01a3b4b92b7042b0743325ac243"
+    },
+    {
+      "path": "app.mjs",
+      "size": 76159,
+      "sha256": "69948719120899149b142b19372254c3b28d277c2020d4c7047fe4517797ad6c"
+    },
+    {
+      "path": "area-detect.mjs",
+      "size": 7561,
+      "sha256": "99c16bd7c55d9bc0f0f20f7d04fb9702b9be0aa99196fccb5ba8e8c4952bdecf"
+    },
+    {
+      "path": "bridge.js",
+      "size": 1994,
+      "sha256": "274714f9194d58b1c8f24f5d0357981e316ba77242bf47ad9063fd8163aae433"
+    },
+    {
+      "path": "calibration.mjs",
+      "size": 3401,
+      "sha256": "a6f5ea5848ebd8210ed672594617ec83f227f0e1c6c13f0c2d0a8b898b7ad7e2"
+    },
+    {
+      "path": "camera-model.mjs",
+      "size": 1445,
+      "sha256": "bd93d56c9b3b4a81d617cf9fffcc14b27e7f8a7d8e091b04520b04166d1f3133"
+    },
+    {
+      "path": "depth-config.mjs",
+      "size": 273,
+      "sha256": "cee64a5d0f0c71e3cbdc1999748361faa10e59299c9afbdf0f9a624407e715f1"
+    },
+    {
+      "path": "depth-map.mjs",
+      "size": 1425,
+      "sha256": "7352e8f8540a338bb3b395b9ae55bdb44d13ba10b6c6e619319bd549a44b47ba"
+    },
+    {
+      "path": "depth-worker.mjs",
+      "size": 6075,
+      "sha256": "9f2b2ccd469717788f9338485abe7112ded362c314521bc0edcd232c71019b40"
+    },
+    {
+      "path": "edge-depth.mjs",
+      "size": 4164,
+      "sha256": "50a8bfc8f977bad478b2928bf0df2fcb83018863477549ff389ef4f36a6e9600"
+    },
+    {
+      "path": "edge-snap.mjs",
+      "size": 6028,
+      "sha256": "7add2a5320fd5618dcc014f10078632904c22a2ee5b2eb45177bd74c1275308a"
+    },
+    {
+      "path": "export.mjs",
+      "size": 5497,
+      "sha256": "32f53ca13c14ef40075f02078b6c80fad92e2c8284deafc2771fe31e9fe5c18d"
+    },
+    {
+      "path": "fflate.js",
+      "size": 32665,
+      "sha256": "c3b34f2e9f5e74d4d7d64e01cac7a0c01954c6c406414d42185c7b53d6875ddf"
+    },
+    {
+      "path": "geometry.mjs",
+      "size": 9845,
+      "sha256": "a89eb90e244afc9620dd30483d605382bd7b544ed214ad2777ed5f8c93c361a0"
+    },
+    {
+      "path": "index.html",
+      "size": 12147,
+      "sha256": "ffa7e19770a65bf87b92da38b1af24ef45d949360c125f3137a6c6b36e478b54"
+    },
+    {
+      "path": "plane.mjs",
+      "size": 8609,
+      "sha256": "52a83f6355aee1dd27664f9c92e3830d5f0e65d9bc267e806f5fa8d2c4c0f734"
+    },
+    {
+      "path": "range-calibration.mjs",
+      "size": 2256,
+      "sha256": "2f3b7695d8bcf2e3c897bef0b2b55902222dec1634098c715c64e89e52b8ea9a"
+    },
+    {
+      "path": "reference-library.mjs",
+      "size": 1528,
+      "sha256": "5db2e80b04f4e6140b8f13a361e376f81c5d81793110048785bc2b89b123d073"
+    },
+    {
+      "path": "style.css",
+      "size": 10096,
+      "sha256": "638ce6447ca96f0da6e7d735d5aac54790ea9874107e950572540b152b4842a6"
+    },
+    {
+      "path": "viewport.mjs",
+      "size": 1180,
+      "sha256": "6e99a2d8523ce8a2a0edcaadfb1593e51410faf9cb99e12d5ba1353c315b3a32"
+    }
+  ]
+}
