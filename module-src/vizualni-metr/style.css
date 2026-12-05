@@ -147,3 +147,23 @@ dialog dd { margin: 0; }
 #object-editor .calibration-row { margin-top: .35rem; }
 #object-message, #plane-object-result { color: #b6deee; font-size: .88rem; }
 #object-message:empty { display: none; }
+
+#object-open { width: 100%; justify-content: space-between; text-align: left; }
+#object-open strong, #object-open small { display: block; }
+#object-open small { color: var(--muted); }
+#object-open small:empty, #area-message:empty { display: none; }
+#area-actions { margin: .45rem 0 0; }
+#object-orient { margin-top: .35rem; }
+#object-orient button { min-height: 36px; font-size: .85rem; }
+#area-message { color: #b6deee; font-size: .87rem; }
+#object-dialog { width: min(calc(100% - 1rem), 32rem); }
+#object-search { width: 100%; margin-block: .4rem; min-height: 44px; padding: .5rem; border: 1px solid var(--line); border-radius: .65rem; background: #0c1912; color: inherit; }
+#object-list { max-height: 43dvh; overflow-y: auto; display: grid; gap: .35rem; }
+.object-row { display: flex; gap: .35rem; }
+.object-row button:first-child { flex: 1; min-width: 0; justify-content: start; text-align: left; }
+.object-row small, .object-row strong { display: block; }
+.object-row small { color: var(--muted); }
+.object-row img, .object-row .object-placeholder { width: 42px; height: 42px; border-radius: .32rem; object-fit: cover; flex-shrink: 0; }
+.object-placeholder { display: grid; place-items: center; background: #1c3e30; }
+body:has(#scale-controls:not([hidden])) #scale-controls { padding-top: .55rem; }
+#area-buttons-hint { font-size: .83rem; }
