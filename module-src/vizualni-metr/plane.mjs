@@ -65,17 +65,64 @@ export function planeEstimate(plane, points) {
   return { meters: Math.hypot(a.x - b.x, a.y - b.y), outside: a.outside || b.outside };
 }
 
-// Recover pose from the four known corners in normalized camera coordinates.
-// Reject inconsistent homographies before reporting a metric camera distance.
-export function rectangleCameraDistance(points, widthMeters, heightMeters, view) {
-  if (!view || !calibratePlane(points, widthMeters, heightMeters)) return null;
-  const { intrinsics, width, height } = view;
-  if (!validIntrinsics(intrinsics, width, height)) return null;
+const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
+const unit = v => v.map(value => value / Math.hypot(...v));
+const vectorCross = ([a, b, c], [x, y, z]) => [b * z - c * y, c * x - a * z, a * y - b * x];
+
+function rotate(vector, rotation) {
+  const angle = Math.hypot(...rotation);
+  if (!angle) return vector;
+  const axis = rotation.map(value => value / angle);
+  const sine = Math.sin(angle), cosine = Math.cos(angle), along = dot(axis, vector);
+  const perpendicular = vectorCross(axis, vector);
+  return vector.map((value, i) => value * cosine + perpendicular[i] * sine + axis[i] * along * (1 - cosine));
+}
+
+function refinePose(seed, residuals) {
+  const cost = values => values ? dot(values, values) : Infinity;
+  function adjust(pose, delta) {
+    return { axes: pose.axes.map(axis => rotate(axis, delta.slice(0, 3))),
+      translation: pose.translation.map((value, i) => value + delta[3 + i]) };
+  }
+  let pose = seed;
+  let error = residuals(pose);
+  if (!error) return null;
+  let damping = .001;
+  const step = .00001;
+  for (let iteration = 0; iteration < 35; iteration++) {
+    const gradients = Array.from({ length: 6 }, (_, index) => {
+      const delta = Array(6).fill(0);
+      delta[index] = step;
+      const moved = residuals(adjust(pose, delta));
+      return moved?.map((value, i) => (value - error[i]) / step);
+    });
+    if (gradients.some(column => !column)) break;
+    const equations = gradients.map((column, i) => [
+      ...gradients.map((other, j) => dot(column, other) * (i === j ? 1 + damping : 1)),
+      -dot(column, error)
+    ]);
+    const delta = solve(equations);
+    if (!delta || Math.hypot(...delta) < 1e-8) break;
+    const proposed = adjust(pose, delta);
+    const nextError = residuals(proposed);
+    if (cost(nextError) < cost(error)) {
+      pose = proposed;
+      error = nextError;
+      damping = Math.max(1e-7, damping / 3);
+    } else {
+      damping *= 5;
+    }
+  }
+  return { ...pose, error, cost: cost(error) };
+}
+
+function fitRectangle(pixels, widthMeters, heightMeters, intrinsics) {
   const [fx, , cx, , fy, cy] = intrinsics;
-  const hw = widthMeters / 2, hh = heightMeters / 2;
+  const length = Math.max(widthMeters, heightMeters);
+  const hw = widthMeters / (2 * length), hh = heightMeters / (2 * length);
   const rectangle = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
   const rows = rectangle.flatMap(([x, y], i) => {
-    const u = (points[i].x * width - cx) / fx, v = (points[i].y * height - cy) / fy;
+    const u = (pixels[i].x - cx) / fx, v = (pixels[i].y - cy) / fy;
     return [[x, y, 1, 0, 0, 0, -u * x, -u * y, u],
       [0, 0, 0, x, y, 1, -v * x, -v * y, v]];
   });
@@ -83,28 +130,57 @@ export function rectangleCameraDistance(points, widthMeters, heightMeters, view)
   if (!matrix || !matrix.every(Number.isFinite)) return null;
   const [a, b, c, d, e, f, g, h] = matrix;
   const first = [a, d, g], second = [b, e, h];
-  const n1 = Math.hypot(...first), n2 = Math.hypot(...second);
-  if (!(n1 > 0 && n2 > 0) || Math.max(n1, n2) / Math.min(n1, n2) > 1.18) return null;
-  const xAxis = first.map(value => value / n1);
-  const dot = xAxis.reduce((sum, v, i) => sum + v * second[i], 0);
-  if (Math.abs(dot) / n2 > .16) return null;
-  const perpendicular = second.map((value, i) => value - dot * xAxis[i]);
-  const normalizer = Math.hypot(...perpendicular);
-  const yAxis = perpendicular.map(value => value / normalizer);
-  const axial = 2 / (n1 + n2);
+  const axial = 2 / (Math.hypot(...first) + Math.hypot(...second));
   const translation = [axial * c, axial * f, axial];
-  const center = { x: (c * fx + cx) / width, y: (f * fy + cy) / height };
-  let maxError = 0;
-  let shortest = Infinity;
-  for (const [i, [x, y]] of rectangle.entries()) {
-    const camera = translation.map((v, j) => v + x * xAxis[j] + y * yAxis[j]);
-    if (!(camera[2] > 0)) return null;
-    const px = camera[0] / camera[2] * fx + cx, py = camera[1] / camera[2] * fy + cy;
-    const point = points[i], next = points[(i + 1) % points.length];
-    maxError = Math.max(maxError, Math.hypot(px - point.x * width, py - point.y * height));
-    shortest = Math.min(shortest, Math.hypot((next.x - point.x) * width, (next.y - point.y) * height));
+  const ray = unit(translation);
+
+  function axes(x, y) {
+    const first = unit(x);
+    const across = dot(first, y);
+    return [first, unit(y.map((value, i) => value - across * first[i]))];
   }
-  if (maxError > Math.max(1.8, shortest * .12)) return null;
-  const meters = Math.hypot(...translation);
-  return Number.isFinite(meters) ? { meters, point: center, maxErrorPixels: maxError } : null;
+
+  function residuals({ axes: [xAxis, yAxis], translation }) {
+    const projected = rectangle.map(([x, y]) => translation.map((value, i) => value + x * xAxis[i] + y * yAxis[i]));
+    if (projected.some(camera => !(camera[2] > 0))) return null;
+    return projected.flatMap(([x, y, z], i) => [fx * x / z + cx - pixels[i].x, fy * y / z + cy - pixels[i].y]);
+  }
+
+  // The homography seeds a rigid fit. Reflect the tilt about the viewing direction
+  // as a second starting point for the other plausible pose of a planar target.
+  const primary = axes(first, second);
+  const reflected = primary.map(axis => {
+    const along = dot(ray, axis);
+    return axis.map((value, i) => value - 2 * along * ray[i]);
+  });
+  const fit = [primary, reflected].map(axes => refinePose({ axes, translation }, residuals))
+    .filter(Boolean).sort((a, b) => a.cost - b.cost)[0];
+  if (!fit || !Number.isFinite(fit.cost)) return null;
+  const maxErrorPixels = Math.max(...rectangle.map((_, i) => Math.hypot(fit.error[2 * i], fit.error[2 * i + 1])));
+  return { meters: Math.hypot(...fit.translation) * length, maxErrorPixels, rmsErrorPixels: Math.sqrt(fit.cost / 4) };
+}
+
+export function rectangleCameraDistance(points, widthMeters, heightMeters, view) {
+  const plane = view && calibratePlane(points, widthMeters, heightMeters);
+  if (!plane) return null;
+  const { intrinsics, width, height } = view;
+  if (!validIntrinsics(intrinsics, width, height)) return null;
+  const pixels = points.map(point => ({ x: point.x * width, y: point.y * height }));
+  const shortest = Math.min(...pixels.map((p, i) => {
+    const next = pixels[(i + 1) % pixels.length];
+    return Math.hypot(next.x - p.x, next.y - p.y);
+  }));
+  if (shortest < 6) return null;
+  const [a, b, c, d, e, f, g, h] = plane.matrix;
+  const center = solve([[a - g / 2, b - h / 2, .5 - c], [d - g / 2, e - h / 2, .5 - f]]);
+  if (!center) return null;
+  const point = { x: center[0] + plane.origin.x, y: center[1] + plane.origin.y };
+  const declared = fitRectangle(pixels, widthMeters, heightMeters, intrinsics);
+  const swapped = widthMeters === heightMeters ? null : fitRectangle(pixels, heightMeters, widthMeters, intrinsics);
+  const tolerance = Math.max(1.8, shortest * .12);
+  const usable = fit => fit && fit.maxErrorPixels <= tolerance;
+  const rotated = Boolean(usable(swapped) && (!usable(declared) || swapped.rmsErrorPixels + .25 < declared.rmsErrorPixels));
+  const best = rotated ? swapped : declared;
+  if (!usable(best)) return null;
+  return { ...best, point, rotated, alternatives: { declared, swapped } };
 }

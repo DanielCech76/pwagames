@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { contain, depthPoint, meterEstimate, referenceQuality, repeatsReference, scaleSensitivity, seriesPoint, triangulate } from '../module-src/vizualni-metr/geometry.mjs';
 import { imageBox, initialView, zoomAt } from '../module-src/vizualni-metr/viewport.mjs';
-import { exportEntries } from '../module-src/vizualni-metr/export.mjs';
+import { exportEntries, snapshotFrame } from '../module-src/vizualni-metr/export.mjs';
 
 const w = 224;
 const h = 168;
@@ -376,4 +376,30 @@ test('recognizes a saved surface under translated perspective and requires a sam
   const result = detectObjectArea(later.image, object);
   assert.equal(result.points.length, 4);
   assert.ok(Math.abs(result.points[0].x - later.corners[0].x) < .02);
+});
+
+test('fits both orientations of a small perspective A4 and picks the better projection', () => {
+  const view = { width: 238, height: 322, intrinsics: [255.52, 0, 119, 0, 282.14, 161, 0, 0, 1] };
+  const corners = [[.37483, .64388], [.45113, .58665], [.53519, .60417], [.46852, .66806]]
+    .map(([x, y]) => ({ x, y }));
+  const result = rectangleCameraDistance(corners, .21, .297, view);
+  assert.ok(result?.rotated);
+  assert.ok(Math.abs(result.meters - 2.228) < .01);
+  assert.ok(result.maxErrorPixels < .3);
+  assert.ok(result.alternatives.swapped.rmsErrorPixels < result.alternatives.declared.rmsErrorPixels);
+  const turned = rectangleCameraDistance(corners, .297, .21, view);
+  assert.equal(turned?.rotated, false);
+  close(turned.meters, result.meters);
+  close(result.point.x, .4589, .0001);
+  close(result.point.y, .6231, .0001);
+});
+
+test('export reuses the captured PNG even if the corresponding canvas later becomes unavailable', async () => {
+  const image = { width: 10, height: 8, toBlob: callback => callback(new Blob([Uint8Array.of(81, 92)])) };
+  const snapshot = snapshotFrame(image);
+  image.toBlob = () => { throw new Error('Canvas lost'); };
+  const frame = { image, source: 'camera', snapshot };
+  const files = await exportEntries([frame], {});
+  assert.deepEqual(files['snimky/01.png'], Uint8Array.of(81, 92));
+  await assert.rejects(exportEntries([{ ...frame, snapshot: Promise.resolve(null) }], {}), { code: 'snapshot' });
 });

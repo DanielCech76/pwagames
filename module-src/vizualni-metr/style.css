@@ -167,3 +167,10 @@ dialog dd { margin: 0; }
 .object-placeholder { display: grid; place-items: center; background: #1c3e30; }
 body:has(#scale-controls:not([hidden])) #scale-controls { padding-top: .55rem; }
 #area-buttons-hint { font-size: .83rem; }
+
+#plane-object-result { margin-block: .6rem; padding: .55rem .65rem; border: 1px solid #456057; border-radius: .65rem; }
+#object-center-title { margin: 0; font-size: .92rem; color: #f0f8f2; }
+#object-center-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin: .45rem 0 0; }
+#object-center-values[hidden], #object-center-note:empty { display: none; }
+#object-center-values dd { margin: .12rem 0 0; font-size: 1.04rem; font-weight: 700; }
+#object-center-note { margin: .4rem 0 0; color: #ffd09b; }

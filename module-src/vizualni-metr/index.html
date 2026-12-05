@@ -78,7 +78,14 @@
     <p id="quality"></p>
     <p id="calibration-summary"></p>
     <p id="range-comparison"></p>
-    <p id="plane-object-result" role="status" hidden></p>
+    <section id="plane-object-result" aria-labelledby="object-center-title" hidden>
+      <h3 id="object-center-title"></h3>
+      <dl id="object-center-values">
+        <div><dt>Odhad z perspektivy</dt><dd id="object-perspective"></dd></div>
+        <div><dt id="object-manual-label">Ruční kalibrace</dt><dd id="object-manual-distance"></dd></div>
+      </dl>
+      <p id="object-center-note" role="status"></p>
+    </section>
     <div class="actions">
       <button id="retake" class="primary"><svg><use href="#i-camera"/></svg><span>Nový snímek</span></button>
       <button id="scale"><svg><use href="#i-ruler"/></svg><span>Měřítko</span></button>
