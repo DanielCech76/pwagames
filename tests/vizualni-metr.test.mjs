@@ -1,3 +1,5 @@
+import { snapEdge } from '../module-src/vizualni-metr/edge-snap.mjs';
+import { edgeReferenceQuality, preferredSurfaceSide } from '../module-src/vizualni-metr/edge-depth.mjs';
 import { calibrateSegments, combineScales } from '../module-src/vizualni-metr/calibration.mjs';
 import { createDepthMap } from '../module-src/vizualni-metr/depth-map.mjs';
 import { calibratePlane, planeEstimate } from '../module-src/vizualni-metr/plane.mjs';
@@ -190,4 +192,41 @@ test('annotates range along the camera ray, with metric color only when calibrat
   assert.deepEqual(metric.pixels, relative.pixels);
   image.depth.fill(0);
   assert.equal(createDepthMap(image), null);
+});
+
+test('snaps a rough segment to an image edge, preferring nearby supported endpoints', () => {
+  const width = 300, height = 220;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const value = y >= 83 && y < 150 && x >= 72 && x < 228 ? 175 : 35;
+      data.fill(value, (y * width + x) * 4, (y * width + x) * 4 + 3);
+    }
+  }
+  const points = [{ x: 68 / width, y: 80 / height }, { x: 233 / width, y: 86 / height }];
+  const snapped = snapEdge({ width, height, data }, points);
+  assert.ok(snapped);
+  assert.deepEqual(snapped.corners, [true, true]);
+  assert.ok(Math.abs(snapped.points[0].x * width - 72) < 4);
+  assert.ok(Math.abs(snapped.points[1].x * width - 228) < 4);
+  assert.ok(snapped.points.every(p => Math.abs(p.y * height - 83) < 4));
+  data.fill(50);
+  assert.equal(snapEdge({ width, height, data }, points), null);
+});
+
+test('one-sided depth estimates keep edge positions and allow different endpoint depths', () => {
+  const image = view();
+  const points = [{ x: .30, y: .5 }, { x: .70, y: .5 }];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      image.depth[y * w + x] = y < h / 2 ? 10 : 1 / (.275 - x * .00045);
+    }
+  }
+  assert.equal(referenceQuality(p => depthPoint(image, p), points, image).issue, 'edge');
+  const q = edgeReferenceQuality(image, points, 1);
+  assert.ok(q.length > 1 && q.spread < .2);
+  assert.equal(preferredSurfaceSide(image, points), 1);
+  const a = { meters: .60, points, matches: [[], []], surfaceSide: 1 };
+  close(calibrateSegments([image], [a]).factor, .6 / q.length);
+  assert.equal(calibrateSegments([image], [{ ...a, surfaceSide: undefined }]).factor, null);
 });

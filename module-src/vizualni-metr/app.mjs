@@ -1,3 +1,5 @@
+import { snapEdge } from './edge-snap.mjs';
+import { edgeReferenceQuality, preferredSurfaceSide } from './edge-depth.mjs';
 import { calibrateSegments, calibratedEstimate } from './calibration.mjs';
 import { createDepthMap } from './depth-map.mjs';
 import { calibratePlane, planeEstimate } from './plane.mjs';
@@ -38,6 +40,11 @@ let points = pointSets.camera;
 let anchors = [];
 let references = [];
 let editingSegment = 0;
+let snapProposal;
+let surfaceSide;
+let snapOrigin;
+let snapNote = '';
+let snapPixels;
 let calibrationView = 0;
 let segmentFrames = [];
 let showDepth = false;
@@ -247,6 +254,8 @@ function reset(keepCamera = false) {
   references = [];
   editingSegment = calibrationView = 0;
   segmentFrames = [];
+  clearSnap();
+  snapPixels = undefined;
   showDepth = false;
   overlayCache = calibrationCache = undefined;
   pointers.clear();
@@ -302,12 +311,17 @@ function isCalibrationSegment(mode, values) {
 
 function draftQuality() {
   const first = calibrationView === 0 ? anchors : segmentFrames[0];
-  return single && first?.length === 2 ?
-    referenceQuality(point => depthPoint(single.views[0], point), first, single.views[0]) : null;
+  if (!single || first?.length !== 2) return null;
+  const depthView = single.views[0];
+  return surfaceSide ? edgeReferenceQuality(depthView, first, surfaceSide) :
+    referenceQuality(point => depthPoint(depthView, point), first, depthView);
 }
 
 function scaleWarning(quality) {
+  if (quality?.uncertain) return 'Úsek lze použít s vyšší nejistotou. Pro kontrolu přidejte druhou známou délku.';
   if (!quality?.issue) return '';
+  if (quality.issue === 'surface') return 'Hloubku na zvolené straně u bodu ' +
+    (quality.pointIndex === 0 ? 'A' : 'B') + ' nelze spolehlivě odhadnout. Zkuste změnit stranu nebo upravit bod.';
   if (quality.issue === 'unstable') {
     const spread = quality.spread > 1 ? 'o více než 100 %' : 'o ' + Math.round(quality.spread * 100) + ' %';
     return 'Měřítko je nestabilní. Posun bodů o jediný pixel hloubkové mapy mění délku až ' + spread +
@@ -396,6 +410,7 @@ function paint() {
     if (plotted.length === 4) ink.closePath();
     ink.stroke();
   }
+  if (scaling && measureMode !== 'plane' && calibrationView === 0) paintEdgeProposal(plotted);
   for (const [i, [x, y]] of plotted.entries()) {
     ink.fillStyle = accent;
     ink.strokeStyle = '#09140e';
@@ -460,7 +475,7 @@ function render() {
   const firstAnchors = calibrationView === 0 ? anchors : segmentFrames[0];
   const canSaveSegment = firstAnchors?.length === 2 &&
     (calibrationView === 0 || anchors.length === 0 || anchors.length === 2);
-  $('apply-scale').disabled = planarMode ? !rectangle : !canSaveSegment;
+  $('apply-scale').disabled = planarMode ? !rectangle : !canSaveSegment || Boolean(snapProposal);
   if (scaling && !planarMode) renderSegments();
   $('apply-scale').textContent = planarMode ? 'Použít obdélník' : 'Uložit úsek';
   $('scale-quality').textContent = planarMode ?
@@ -604,10 +619,14 @@ function endPointer(event, commit) {
     const position = localPoint(event);
     if (gesture.kind === 'tap' && separation(position, gesture.origin) < 6 && commit) {
       const point = pointAt(position);
-      if (point && gesture.index < 0) addPoint(point);
+      if (point && gesture.index < 0) {
+        addPoint(point);
+        anchorsChanged(true);
+      }
     }
     if (gesture.kind === 'drag') {
       activePoints()[gesture.index] = commit ? pointAt(position, true) : gesture.original;
+      if (commit) anchorsChanged();
     }
   }
   gesture = pointers.size ? { kind: 'after-pinch' } : undefined;
@@ -640,6 +659,7 @@ marks.onkeydown = event => {
     const defaults = max === 4 ? [{ x: .35, y: .35 }, { x: .65, y: .35 },
       { x: .65, y: .65 }, { x: .35, y: .65 }] : [{ x: .5, y: .5 }, { x: .62, y: .5 }];
     active.push(defaults[active.length]);
+    anchorsChanged(true);
     render();
     return;
   }
@@ -651,6 +671,7 @@ marks.onkeydown = event => {
   const step = event.shiftKey ? .025 : .005;
   last.x = limit(last.x + dx * step, 0, .99999);
   last.y = limit(last.y + dy * step, 0, .99999);
+  anchorsChanged();
   render();
 };
 
@@ -709,7 +730,7 @@ $('export-form').onsubmit = async event => {
     calibration: { single: calibrations().one, series: calibrations().multi },
     depthMap: { shown: showDepth },
     scaleDraft: scaling && measureMode !== 'plane' ? {
-      inputCentimeters: $('known').value, segmentIndex: editingSegment, frameIndex: calibrationView, points: focusPoints(anchors), quality: draftQuality()
+      inputCentimeters: $('known').value, segmentIndex: editingSegment, frameIndex: calibrationView, points: focusPoints(anchors), quality: draftQuality(), snapProposal, surfaceSide
     } : null,
     planeReference: planeReference ? { points: focusPoints(planeReference.points),
       widthMeters: planeReference.calibration.widthMeters, heightMeters: planeReference.calibration.heightMeters } : null,
@@ -752,8 +773,9 @@ $('compare').onclick = () => {
   for (const [source, result] of [['Snímek', calibration.one], ['Série', calibration.multi]]) {
     if (mode === 'plane' || !result) continue;
     for (const item of result.segments) {
-      const outcome = item.issue === 'matches' ? 'Chybí spolehlivá shoda konců' : item.issue ? 'Nespolehlivý úsek' :
-        item.accepted ? 'Použito · odchylka ' + times.format(item.deviation * 100) + ' %' :
+      const outcome = item.issue === 'matches' ? 'Chybí spolehlivá shoda konců' :
+        item.issue ? 'Vyřazeno · ' + scaleWarning(item) :
+        item.accepted ? (item.uncertain ? 'Použito s vyšší nejistotou · odchylka ' : 'Použito · odchylka ') + times.format(item.deviation * 100) + ' %' :
         result.issue === 'disagreement' ? 'Neshoda úseků' : 'Vyřazeno pro neshodu';
       lines.push([source + ' · úsek ' + (item.index + 1), outcome]);
     }
@@ -855,6 +877,87 @@ $('retake').onclick = () => {
   reset();
   if (supportsCamera) void startCamera();
 };
+function clearSnap() {
+  snapProposal = surfaceSide = snapOrigin = undefined;
+  snapNote = '';
+}
+
+function paintEdgeProposal(plotted) {
+  const convert = points => points.map(p => [box.x + p.x * box.width, box.y + p.y * box.height]);
+  const pair = snapProposal ? convert(snapProposal.points) : plotted;
+  if (pair.length !== 2) return;
+  const side = snapProposal?.side ?? surfaceSide;
+  if (!side) return;
+  ink.save();
+  function line(a, b, color, dash) {
+    ink.strokeStyle = color;
+    ink.setLineDash(dash);
+    ink.beginPath(); ink.moveTo(...a); ink.lineTo(...b); ink.stroke();
+  }
+  if (snapProposal) {
+    line(...pair, '#66dcff', [5, 3]);
+    ink.fillStyle = '#66dcff';
+    for (const [x, y] of pair) {
+      ink.beginPath(); ink.arc(x, y, 4, 0, Math.PI * 2); ink.fill();
+    }
+  } else if (snapOrigin) line(...convert(snapOrigin), '#e6e9e9', [4, 4]);
+  const [a, b] = pair;
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (length > 2) {
+    const dx = (a[1] - b[1]) / length * 10 * side;
+    const dy = (b[0] - a[0]) / length * 10 * side;
+    line([a[0] + dx, a[1] + dy], [b[0] + dx, b[1] + dy], '#8af6a5', [2, 4]);
+  }
+  ink.restore();
+}
+
+function proposeSnap() {
+  if (!frame || !scaling || calibrationView !== 0 || measureMode === 'plane' || anchors.length !== 2) return;
+  if (!snapPixels || snapPixels.frame !== frame) {
+    const ratio = Math.min(1, 960 / Math.max(frame.width, frame.height));
+    const canvas = thumbnail(frame, Math.round(frame.width * ratio), Math.round(frame.height * ratio));
+    snapPixels = { frame, image: canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height) };
+  }
+  const found = snapEdge(snapPixels.image, anchors);
+  snapProposal = found ? { ...found, side: preferredSurfaceSide(single?.views[0], found.points) } : undefined;
+  snapNote = !found ? 'V okolí čáry jsem nenašel dostatečně zřetelnou hranu.' :
+    found.corners.every(Boolean) ? 'Modrý návrh sleduje hranu mezi dvěma rohy. Tečkovaná čára ukazuje stranu povrchu.' :
+      'Modrý návrh sleduje hranu. Zkontrolujte nejednoznačné konce ' +
+        found.corners.map((corner, i) => corner ? '' : 'AB'[i]).filter(Boolean).join(' a ') + '.';
+}
+
+function anchorsChanged(replaced = false) {
+  if (!scaling || measureMode === 'plane' || calibrationView !== 0) return;
+  if (surfaceSide && !replaced) {
+    snapProposal = undefined;
+    snapNote = 'Bod byl ručně doladěn. Zkontrolujte stranu povrchu vyznačenou tečkami.';
+    return;
+  }
+  clearSnap();
+  proposeSnap();
+}
+
+$('snap-edge').onclick = () => { proposeSnap(); render(); };
+$('reject-snap').onclick = () => {
+  snapProposal = undefined;
+  snapNote = 'Původní body zůstaly vybrané.';
+  render();
+};
+$('accept-snap').onclick = () => {
+  if (!snapProposal) return;
+  snapOrigin = anchors;
+  anchors = snapProposal.points;
+  surfaceSide = snapProposal.side;
+  snapProposal = undefined;
+  snapNote = 'Přichycená hrana. Tečkovaná čára označuje stranu pro odhad hloubky.';
+  render();
+};
+$('flip-surface').onclick = () => {
+  if (snapProposal) snapProposal.side *= -1;
+  else if (surfaceSide) surfaceSide *= -1;
+  render();
+};
+
 function segmentColor(index) {
   return ['#ffc477', '#66dcff', '#e7a5ff', '#b7fa43'][index % 4];
 }
@@ -879,12 +982,20 @@ function renderSegments() {
   $('calibration-views').hidden = captures.length !== 3;
   $('calibration-view').value = String(calibrationView);
   $('skip-anchors').disabled = calibrationView === 0;
+  $('snap-tools').hidden = calibrationView !== 0 || anchors.length !== 2;
+  $('snap-review').hidden = !snapProposal;
+  $('flip-surface').hidden = !snapProposal && !surfaceSide;
+  $('snap-info').textContent = snapNote;
   $('suggest-anchors').disabled = calibrationView === 0 || !series || segmentFrames[0]?.length !== 2;
 }
 
 function loadSegment(index) {
   editingSegment = index;
   const item = references[index];
+  clearSnap();
+  surfaceSide = item?.surfaceSide;
+  snapOrigin = item?.snapOrigin;
+  if (surfaceSide) snapNote = 'Přichycená hrana. Tečkovaná čára označuje stranu pro odhad hloubky.';
   const copy = pair => pair?.map(point => ({ ...point })) ?? [];
   segmentFrames = [copy(item?.points), copy(item?.matches[0]), copy(item?.matches[1])];
   calibrationView = 0;
@@ -917,6 +1028,8 @@ $('segment-select').onchange = event => {
 $('calibration-view').onchange = event => {
   segmentFrames[calibrationView] = anchors;
   calibrationView = Number(event.target.value);
+  snapProposal = undefined;
+  snapNote = surfaceSide ? 'Přichycená hrana. Tečkovaná čára označuje stranu pro odhad hloubky.' : '';
   anchors = segmentFrames[calibrationView];
   view = initialView();
   render();
@@ -974,7 +1087,9 @@ $('scale-form').onsubmit = event => {
       status('Tento úsek už je uložený. Zvolte jinou dvojici bodů.');
       return;
     }
+    if (snapProposal) return;
     const next = { points: first, matches, meters };
+    if (surfaceSide) Object.assign(next, { surfaceSide, snapOrigin });
     references = references.toSpliced(editingSegment, editingSegment < references.length ? 1 : 0, next);
     log('scale', 'Úsek ' + (editingSegment + 1) + ' · ' + times.format(meters * 100) + ' cm');
   }

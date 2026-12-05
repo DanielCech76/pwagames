@@ -1,3 +1,4 @@
+import { edgeReferenceQuality } from './edge-depth.mjs';
 import { depthPoint, distance, referenceQuality, triangulate } from './geometry.mjs';
 
 const tolerance = .2;
@@ -42,8 +43,10 @@ export function calibrateSegments(views, references) {
   return combineScales(references.map((segment, index) => {
     const details = { index, meters: segment.meters };
     if (views.length === 1) {
-      const quality = referenceQuality(point => depthPoint(first, point), segment.points, first);
-      return quality.length ? { ...details, factor: segment.meters / quality.length, spread: quality.spread } :
+      const quality = segment.surfaceSide ?
+        edgeReferenceQuality(first, segment.points, segment.surfaceSide) :
+        referenceQuality(point => depthPoint(first, point), segment.points, first);
+      return quality.length ? { ...details, factor: segment.meters / quality.length, spread: quality.spread, uncertain: Boolean(quality.uncertain) } :
         { ...details, issue: quality.issue, pointIndex: quality.pointIndex, spread: quality.spread };
     }
     const a = manualPoint(views, segment, 0), b = manualPoint(views, segment, 1);
