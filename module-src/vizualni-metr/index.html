@@ -89,6 +89,17 @@
     <p id="scale-quality" role="status"></p>
     <form id="scale-form">
       <div id="depth-dimension">
+        <div id="snap-tools" hidden>
+          <div class="calibration-row">
+            <button type="button" id="snap-edge">Přichytit k hraně</button>
+            <button type="button" id="flip-surface" hidden>Změnit stranu povrchu</button>
+          </div>
+          <p id="snap-info" role="status"></p>
+          <div id="snap-review" class="calibration-row" hidden>
+            <button type="button" id="accept-snap" class="primary">Potvrdit přichycení</button>
+            <button type="button" id="reject-snap">Ponechat původní</button>
+          </div>
+        </div>
         <label for="segment-select">Kalibrační úsek</label>
         <div class="calibration-row">
           <select id="segment-select"></select>
