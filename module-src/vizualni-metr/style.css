@@ -202,3 +202,25 @@ body:has(#scale-controls:not([hidden])) #scale-controls { padding-top: .55rem; }
 #scene-save-form > label:first-child, #scene-name { display: block; width: 100%; }
 #scene-save-form .range-switch { margin-top: .5rem; }
 #scene-save-form button { margin-top: .4rem; }
+
+#dimension-toggle { position: absolute; z-index: 1; bottom: .45rem; left: .45rem; background: #10251fee; }
+#dimension-toggle[aria-pressed="true"] { border-color: var(--lime); color: var(--lime); }
+#scene:has(#depth-legend:not([hidden])) #dimension-toggle { bottom: 2.45rem; }
+#plane-tools { display: grid; gap: .28rem; max-width: 24rem; margin: .45rem auto .3rem; text-align: left; }
+#plane-choice-label { margin: 0; font-size: .82rem; color: var(--muted); }
+#plane-choice { min-height: 42px; }
+#object-orient:not([hidden]) { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+#object-axis-width, #object-axis-height { font-size: .82rem; color: var(--muted); }
+#object-orient button { margin-left: auto; }
+#surface-controls, #surface-parts { margin-block: .5rem; }
+#surface-controls .actions { justify-content: center; }
+#surface-parts, #segment-results .area-row { text-align: left; }
+#surface-parts { border: 1px solid var(--line); border-radius: .65rem; padding: .5rem; }
+#surface-parts summary { cursor: pointer; font-weight: 650; }
+#surface-list > div { display: flex; gap: .4rem; align-items: center; justify-content: space-between; margin-block: .35rem; }
+#surface-list button { min-height: 38px; }
+#segment-review { margin-block: .35rem; }
+#segment-review-scale { margin-block: .35rem; }
+#segment-results { display: grid; gap: .42rem; }
+#segment-results .area-detail p + p { margin-top: .35rem; }
+.area-plane-state { display: block; font-size: .77rem; color: #b6e2bf; margin-bottom: .28rem; }

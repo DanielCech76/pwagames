@@ -6,7 +6,7 @@ import { snapEdge, snapRectangle } from '../module-src/vizualni-metr/edge-snap.m
 import { edgeReferenceQuality, preferredSurfaceSide } from '../module-src/vizualni-metr/edge-depth.mjs';
 import { calibrateSegments, combineScales } from '../module-src/vizualni-metr/calibration.mjs';
 import { createDepthMap } from '../module-src/vizualni-metr/depth-map.mjs';
-import { calibratePlane, planeEstimate, rectangleCameraDistance } from '../module-src/vizualni-metr/plane.mjs';
+import { calibratePlane, planeArea, planeEstimate, rectangleCameraDistance } from '../module-src/vizualni-metr/plane.mjs';
 import { detectObjectArea, sampleArea } from '../module-src/vizualni-metr/area-detect.mjs';
 import { checkedInference, validIntrinsics } from '../module-src/vizualni-metr/camera-model.mjs';
 import test from 'node:test';
@@ -446,4 +446,37 @@ test('allows a small shift and exposure change for saved scenes and rejects chan
   assert.equal(moveScenePoint({ x: .99, y: .5 }, shift), null);
   assert.equal(matchScene(original, make((x, y) => x < 42 && y < 28 ? 250 : texture(x, y))), null);
   assert.equal(matchScene(original, make((x, y) => texture(x - 8, y))), null);
+});
+
+test('measures a polygon on a slanted plane and reports lengths, perimeter and area', () => {
+  const view = ([u, v]) => ({ x: (.2 + .48 * u + .08 * v) / (1 + .21 * u + .12 * v),
+    y: (.17 + .13 * u + .69 * v) / (1 + .21 * u + .12 * v) });
+  const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(view);
+  const polygon = [[.1, .2], [.9, .2], [.9, .8], [.1, .8]].map(view);
+  const plane = calibratePlane(corners, .5, .7);
+  const result = planeArea(plane, polygon);
+  close(result.squareMeters, .4 * .42);
+  close(result.perimeter, 1.64);
+  result.lengths.forEach((value, i) => close(value, i % 2 ? .42 : .4));
+  close(planeArea(plane, polygon.toReversed()).squareMeters, result.squareMeters);
+  const swapped = planeArea(calibratePlane(corners, .7, .5), polygon);
+  close(swapped.lengths[0], .56);
+  close(swapped.lengths[1], .30);
+  close(swapped.squareMeters, result.squareMeters);
+  assert.equal(planeArea(plane, [polygon[0], polygon[2], polygon[1], polygon[3]]).issue, 'outline');
+  assert.equal(planeArea(plane, [polygon[0], polygon[1], polygon[0], polygon[3]]).issue, 'outline');
+  const concave = [[0, 0], [1, 0], [.5, .5], [1, 1], [0, 1]].map(view);
+  close(planeArea(plane, concave).squareMeters, .75 * .5 * .7);
+});
+
+test('respects a manually assigned width edge when estimating a rectangular pose', () => {
+  const view = { width: 238, height: 322, intrinsics: [255.52, 0, 119, 0, 282.14, 161, 0, 0, 1] };
+  const corners = [[.37483, .64388], [.45113, .58665], [.53519, .60417], [.46852, .66806]]
+    .map(([x, y]) => ({ x, y }));
+  const declared = rectangleCameraDistance(corners, .21, .297, view, true);
+  assert.equal(declared?.rotated, false);
+  assert.equal(declared?.alternatives.swapped, null);
+  const automatic = rectangleCameraDistance(corners, .21, .297, view);
+  assert.equal(automatic?.rotated, true);
+  assert.ok(declared.rmsErrorPixels > automatic.rmsErrorPixels);
 });

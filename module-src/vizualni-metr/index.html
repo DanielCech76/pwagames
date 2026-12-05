@@ -51,6 +51,7 @@
       <button id="zoom-reset" aria-label="Obnovit zobrazení celého snímku" title="Celý snímek">1×</button>
       <button id="zoom-in" aria-label="Přiblížit" title="Přiblížit">+</button>
     </div>
+    <button id="dimension-toggle" aria-pressed="true" aria-label="Rozměry ve snímku" hidden><svg><use href="#i-ruler"/></svg><span>Rozměry</span></button>
     <button id="depth-toggle" aria-pressed="false" title="Barevná mapa vzdáleností" hidden>Hloubka</button>
     <div id="depth-legend" hidden>
       <span id="depth-legend-near"></span><span class="depth-gradient"></span><span id="depth-legend-far"></span>
@@ -73,11 +74,28 @@
   </section>
   <section id="result" class="sheet" hidden>
     <h2 id="result-title">Od kamery</h2>
+    <div id="plane-tools" hidden>
+      <div class="switch" aria-label="Měření v rovině">
+        <button id="plane-length" aria-pressed="true" type="button">Délka</button>
+        <button id="plane-area" aria-pressed="false" type="button">Plocha</button>
+      </div>
+      <label id="plane-choice-label" for="plane-choice">Referenční rovina</label>
+      <select id="plane-choice"></select>
+    </div>
     <output id="distance" aria-live="polite">—</output>
     <p id="method"></p>
     <p id="quality"></p>
     <p id="calibration-summary"></p>
     <p id="range-comparison"></p>
+    <section id="surface-controls" hidden aria-label="Měření plochy">
+      <div class="actions">
+        <button id="surface-undo" type="button">Zpět o bod</button>
+        <button id="surface-clear" type="button">Nový obrys</button>
+        <button id="surface-save" type="button">Přidat díl do součtu</button>
+      </div>
+      <details id="surface-parts" hidden><summary id="surface-total"></summary><div id="surface-list"></div></details>
+    </section>
+    <button id="segment-review" type="button" aria-haspopup="dialog" hidden>Stav kalibračních úseků</button>
     <section id="plane-object-result" aria-labelledby="object-center-title" hidden>
       <h3 id="object-center-title"></h3>
       <dl id="object-center-values">
@@ -137,7 +155,8 @@
           <button type="button" id="object-manual" aria-pressed="true">Ručně</button>
         </div>
         <div id="object-orient" hidden>
-          <button type="button" id="object-rotate">Otočit rozměry</button>
+          <span id="object-axis-width"></span><span id="object-axis-height"></span>
+          <button type="button" id="object-rotate">Prohodit</button>
         </div>
       </section>
       <p id="area-message" role="status"></p>
@@ -168,6 +187,7 @@
             <button id="skip-anchors" type="button">Zakryto</button>
           </div>
         </div>
+        <button id="segment-review-scale" type="button" aria-haspopup="dialog" hidden>Stav kalibračních úseků</button>
         <label for="known">Známá délka v cm</label>
         <input id="known" inputmode="decimal" autocomplete="off" placeholder="40">
         <button id="object-save-length" type="button" hidden>Uložit rozměr do knihovny</button>
@@ -230,6 +250,11 @@
     <button id="object-new" type="button" class="primary">＋ Nový předmět</button>
   </div>
   <form method="dialog"><button>Zavřít</button></form>
+</dialog>
+<dialog id="segment-dialog" aria-labelledby="segment-dialog-title">
+  <h2 id="segment-dialog-title">Stav kalibračních úseků</h2>
+  <div id="segment-results"></div>
+  <form method="dialog"><button class="primary">Hotovo</button></form>
 </dialog>
 <dialog id="scene-dialog" aria-labelledby="scene-title">
   <h2 id="scene-title">Profily scény</h2>
