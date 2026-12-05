@@ -1,11 +1,13 @@
 import { detectObjectArea, sampleArea } from './area-detect.mjs';
+import { compareArea, fitAreas } from './area-calibration.mjs';
+import { matchScene, moveScenePoint, readSceneProfiles, sceneSignature, SCENES_KEY } from './scene-profiles.mjs';
 import { A4, LIBRARY_KEY, readReferenceLibrary, storeReferenceObject } from './reference-library.mjs';
 import { calibrateRanges, estimateWithRanges } from './range-calibration.mjs';
 import { snapEdge, snapRectangle } from './edge-snap.mjs';
 import { edgeReferenceQuality, preferredSurfaceSide } from './edge-depth.mjs';
 import { calibrateSegments, calibratedEstimate } from './calibration.mjs';
 import { createDepthMap } from './depth-map.mjs';
-import { calibratePlane, planeEstimate, rectangleCameraDistance } from './plane.mjs';
+import { calibratePlane, planeEstimate, projectOnPlane } from './plane.mjs';
 import { depthPoint, referenceQuality, repeatsReference, seriesPoint, suggestCorrespondence } from './geometry.mjs';
 import { imageBox, initialView, MAX_ZOOM, zoomAt } from './viewport.mjs';
 import { exportEntries, snapshotFrame } from './export.mjs';
@@ -32,7 +34,14 @@ let objectAreaMode = 'manual';
 let areaMessage = '';
 let autoArea = false;
 let returnFromArea = null;
-let appliedObjectDepth = false;
+let planeReferences = [];
+let editingAreaId;
+let reviewingAreas = false;
+let fromAreaReview = false;
+let nextAreaNumber = 1;
+let appliedScene;
+const emptyRanges = [];
+const effectiveRanges = () => rangeReferences.length ? rangeReferences : appliedScene?.ranges ?? emptyRanges;
 const length = new Intl.NumberFormat('cs-CZ', { maximumSignificantDigits: 2 });
 const times = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 2 });
 const formatted = value => '≈ ' + length.format(value) + ' m';
@@ -68,8 +77,8 @@ let segmentFrames = [];
 let showDepth = false;
 let overlayCache;
 let calibrationCache;
-let poseCache;
-let objectComparisonCache;
+let areaCache;
+let comparisonCache = new WeakMap();
 let planeReference;
 let scaling = false;
 let worker;
@@ -195,9 +204,18 @@ function acceptFrame(image, source) {
   }
   frame = captures[0].image;
   stopCamera();
+  const automatic = readSceneProfiles(libraryStorage).find(profile => profile.automatic);
+  if (automatic) {
+    try {
+      useSceneProfile(automatic, true);
+    } catch (error) {
+      console.warn('Vizuální metr – profil scény:', error);
+    }
+  }
   if (measureMode === 'plane' && captureMode !== 'series') {
     status();
-    openScale();
+    if (planeReference) render();
+    else openScale();
   } else infer();
 }
 
@@ -282,7 +300,10 @@ function reset(keepCamera = false) {
   frame = single = series = planeReference = undefined;
   objectId = '';
   objectDistanceRequested = false;
-  objectEditing = autoArea = appliedObjectDepth = false;
+  objectEditing = autoArea = reviewingAreas = fromAreaReview = false;
+  planeReferences = [];
+  editingAreaId = appliedScene = undefined;
+  nextAreaNumber = 1;
   objectAreaMode = 'manual';
   areaMessage = '';
   returnFromArea = null;
@@ -298,7 +319,8 @@ function reset(keepCamera = false) {
   clearSnap();
   snapPixels = undefined;
   showDepth = false;
-  overlayCache = calibrationCache = poseCache = objectComparisonCache = undefined;
+  overlayCache = calibrationCache = areaCache = undefined;
+  comparisonCache = new WeakMap();
   pointers.clear();
   gesture = undefined;
   view = initialView();
@@ -320,10 +342,10 @@ function reset(keepCamera = false) {
 }
 
 function calibrations() {
-  const object = appliedObjectDepth && objectComparison();
+  const object = areaCalibration();
   if (!calibrationCache || calibrationCache.single !== single || calibrationCache.series !== series ||
       calibrationCache.references !== references || calibrationCache.object !== object) {
-    const objectFactor = object && !object.conflict ? object.factor : null;
+    const objectFactor = object.factor;
     const one = calibrateSegments(single?.views, references);
     calibrationCache = { single, series, references, object,
       one: Number.isFinite(objectFactor) && objectFactor > 0 ? { factor: objectFactor, segments: one?.segments ?? [],
@@ -334,11 +356,12 @@ function calibrations() {
 
 function rangeCalibrations() {
   const scale = calibrations();
-  if (!rangeCache || rangeCache.scale !== scale || rangeCache.references !== rangeReferences) {
+  const ranges = effectiveRanges();
+  if (!rangeCache || rangeCache.scale !== scale || rangeCache.references !== ranges) {
     rangeCache = {
-      scale, references: rangeReferences,
-      one: calibrateRanges(single && (point => depthPoint(single.views[0], point)), rangeReferences, scale.one?.factor),
-      multi: calibrateRanges(series && (point => seriesPoint(series.views, point)), rangeReferences, scale.multi?.factor)
+      scale, references: ranges,
+      one: calibrateRanges(single && (point => depthPoint(single.views[0], point)), ranges, scale.one?.factor),
+      multi: calibrateRanges(series && (point => seriesPoint(series.views, point)), ranges, scale.multi?.factor)
     };
   }
   return rangeCache;
@@ -369,13 +392,12 @@ function draftPlane() {
 
 function isCalibrationSegment(mode, values) {
   if (!frame) return false;
-  if (mode === 'camera') return values.length === 1 && rangeReferences.some(reference =>
+  if (mode === 'camera') return values.length === 1 && effectiveRanges().some(reference =>
     Math.hypot((values[0].x - reference.point.x) * frame.width, (values[0].y - reference.point.y) * frame.height) <
       Math.max(frame.width, frame.height) * .015);
-  if (mode === 'pair') return references.some(segment => repeatsReference(values, segment, frame.width, frame.height));
-  const corners = planeReference?.points ?? [];
-  return corners.some((a, i) => corners.slice(i + 1).some(b =>
-    repeatsReference(values, { points: [a, b] }, frame.width, frame.height)));
+  if (mode === 'pair' && references.some(segment => repeatsReference(values, segment, frame.width, frame.height))) return true;
+  return planeReferences.some(area => area.points.some((a, i) => area.points.slice(i + 1).some(b =>
+    repeatsReference(values, { points: [a, b] }, frame.width, frame.height))));
 }
 
 function draftQuality() {
@@ -459,17 +481,8 @@ function paint() {
   }
   ink.setTransform(dpr, 0, 0, dpr, 0, 0);
   ink.clearRect(0, 0, w, h);
-  if (!scaling && measureMode === 'plane' && planeReference) {
-    ink.save();
-    ink.setLineDash([6, 5]);
-    ink.strokeStyle = '#ffc477';
-    ink.lineWidth = 2;
-    ink.beginPath();
-    for (const point of planeReference.points) ink.lineTo(box.x + point.x * box.width, box.y + point.y * box.height);
-    ink.closePath();
-    ink.stroke();
-    ink.restore();
-  }
+  if (reviewingAreas || measureMode === 'plane' && !rangeEditing) paintAreas();
+  if (reviewingAreas) return;
   const active = scaling ? anchors : points;
   const plotted = active.map(point => [box.x + point.x * box.width, box.y + point.y * box.height]);
   const accent = scaling ? (measureMode === 'plane' ? '#66dcff' : segmentColor(editingSegment)) : '#b7fa43';
@@ -519,11 +532,14 @@ function render() {
   $('target').hidden = video.hidden;
   $('photo-area').hidden = $('zoom-tools').hidden = !measuring;
   $('export').disabled = captures.length === 0;
-  $('result').hidden = !measuring || scaling;
+  $('result').hidden = !measuring || scaling || reviewingAreas;
+  $('area-review').hidden = !measuring || !reviewingAreas;
+  $('areas').textContent = planeReferences.length ? 'Předměty (' + planeReferences.length + ')' : 'Předměty';
+  if (reviewingAreas) renderAreas();
   $('scale-controls').hidden = !measuring || !scaling;
   $('shutter').disabled = starting || !stream || video.readyState < 2;
   const planarMode = measureMode === 'plane';
-  $('depth-toggle').hidden = !measuring || scaling || planarMode || !single;
+  $('depth-toggle').hidden = !measuring || scaling || reviewingAreas || planarMode || !single;
   $('depth-toggle').setAttribute('aria-pressed', String(showDepth));
   if (!measuring) $('depth-legend').hidden = true;
   $('retry').hidden = !failed || planarMode;
@@ -550,6 +566,7 @@ function render() {
   $('scale-form').hidden = rangeEditing;
   $('range-form').hidden = !rangeEditing;
   $('scale-title').textContent = rangeEditing ? 'Kalibrace hloubky' : objectEditing && !selectedObject() && planarMode ? 'Nový předmět' : 'Měřítko';
+  $('scale').hidden = planarMode && planeReferences.length > 0;
   $('scale').querySelector('span').textContent = planarMode ? 'Nastavit obdélník' : 'Měřítko';
   $('scale-instruction').textContent = rangeEditing ?
     'Označte bod a zadejte přímou vzdálenost od telefonu k bodu. Můžete přidat více bodů.' : planarMode ?
@@ -568,7 +585,7 @@ function render() {
     if (!planarMode) renderSegments();
   }
   if (rangeEditing) renderRangeEditor();
-  $('apply-scale').textContent = planarMode ? 'Použít plochu' : 'Uložit úsek';
+  $('apply-scale').textContent = planarMode ? editingAreaId ? 'Uložit plochu' : 'Použít plochu' : 'Uložit úsek';
   $('apply-scale').hidden = objectEditing && planarMode;
   $('scale-quality').textContent = rangeEditing ? '' : planarMode ?
     (scaling && anchors.length === 4 && !rectangle ? 'Zkontrolujte pořadí rohů a zadejte kladnou šířku i výšku.' : '') :
@@ -601,13 +618,13 @@ function render() {
     const applied = Boolean(rangeEnabled && correction && best === correction);
     if (applied) $('range-comparison').textContent = 'Automatický odhad ' +
       (automatic?.meters != null ? formatted(automatic.meters) : 'bez měřítka');
-    else if (rangeReferences.length && rangeEnabled && !rangeCalibrations().one?.factor && !rangeCalibrations().multi?.factor) {
+    else if (effectiveRanges().length && rangeEnabled && !rangeCalibrations().one?.factor && !rangeCalibrations().multi?.factor) {
       $('range-comparison').textContent = 'Ruční kalibraci nelze použít. U bodů chybí platný odhad hloubky.';
     }
     $('distance').textContent = best?.meters != null ? formatted(best.meters) : '—';
     $('method').textContent = best?.meters != null ?
-      (useSeries ? 'Série' : 'Jeden snímek') + (applied ? ' · přibližná ruční kalibrace' :
-        !useSeries && calibration.one?.object ? ' · známý předmět' : ' · známý rozměr') :
+      (useSeries ? 'Série' : 'Jeden snímek') + (applied ? rangeReferences.length ? ' · přibližná ruční kalibrace' : ' · uložený profil scény' :
+        !useSeries && calibration.one?.object ? ' · ' + (areaCalibration().used > 1 ? 'více známých předmětů' : 'známý předmět') : ' · známý rozměr') :
       best?.scaleIssue === 'disagreement' ? 'Kalibrační úseky se neshodují.' :
       best?.scaleIssue ? 'Zkontrolujte měřítko. Kalibrační body jsou nespolehlivé.' :
       best ? 'Pro odhad v metrech nastavte měřítko.' :
@@ -623,7 +640,12 @@ function render() {
     }
     if (series && !calibration.multi?.factor && !(rangeEnabled && rangeCalibrations().multi?.factor)) notes.push('Pro výsledek série uložte shodné konce úseků v dalších záběrech.');
     else if (series && !useSeries && points.length) notes.push('Měřicí body série se neshodují. Zkuste lépe rozpoznatelný detail.');
-    if (appliedObjectDepth && !calibration.one?.object && !busy && !objectComparison()?.conflict) notes.push('Z plochy se nepodařilo ověřit vzdálenost předmětu. Měřítko z předmětu nebylo použito.');
+    const areas = areaCalibration();
+    if (areas.disagreement) notes.push('Měřítka z předmětů se rozcházejí. Otevřete kontrolu ploch.');
+    else if (areas.used > 1) notes.push('Použité plochy: ' + areas.used + ' z ' + planeReferences.length + '.');
+    if (areas.areas.some(area => area.issue === 'manual') && rangeEnabled) {
+      notes.push('Plochy v rozporu s ruční kalibrací čekají na kontrolu.');
+    }
     if (best?.edge) notes.push('Bod leží u hloubkové hrany. Zkuste klepnout těsně uvnitř povrchu.');
     $('quality').textContent = notes.join(' ');
     $('compare').hidden = !single;
@@ -691,7 +713,7 @@ marks.onpointerdown = event => {
     paint();
     return;
   }
-  const index = activePoints().findIndex(point => separation(position,
+  const index = reviewingAreas ? -1 : activePoints().findIndex(point => separation(position,
     { x: box.x + point.x * box.width, y: box.y + point.y * box.height }) <= 23);
   gesture = { kind: 'tap', id: event.pointerId, origin: position, index, box, zoom: view.zoom };
 };
@@ -729,7 +751,13 @@ function endPointer(event, commit) {
     const position = localPoint(event);
     if (gesture.kind === 'tap' && separation(position, gesture.origin) < 6 && commit) {
       const point = pointAt(position);
-      if (point && gesture.index < 0 && scaling && !rangeEditing && measureMode === 'plane' && objectAreaMode === 'auto') {
+      if (point && reviewingAreas) {
+        const area = planeReferences.find(reference => {
+          const label = areaLabelPoint(reference);
+          return separation(position, label) < 22 || projectOnPlane(reference.calibration, point)?.outside === false;
+        });
+        if (area) editArea(area);
+      } else if (point && gesture.index < 0 && scaling && !rangeEditing && measureMode === 'plane' && objectAreaMode === 'auto') {
         findObject(point);
       } else if (point && gesture.index < 0) {
         addPoint(point);
@@ -807,7 +835,8 @@ $('help').onclick = () => details('Jak měřit', [
   ['Měřítko', 'Uložte jeden nebo více úseků známé délky. Pro sérii vyberte stejné konce také v dalších záběrech.'],
   ['Hloubka', 'Barevná vrstva ukazuje vzdálenost od kamery. Metry se zobrazí po kalibraci.'],
   ['Kalibrace hloubky', 'Zadejte přibližnou vzdálenost od telefonu ke zvolenému bodu. Další nezávislý bod pomůže ověřit společnou korekci.'],
-  ['Rovina', 'Označte čtyři rohy obdélníku známých rozměrů. Oba měřicí body musí ležet ve stejné rovině jako obdélník.'],
+  ['Předměty', 'Přidejte více ploch se známými rozměry. Shodné plochy nastaví měřítko hloubky. V režimu Rovina si vyberte plochu stejného povrchu jako měřicí body.'],
+  ['Profily scény', 'Uložte sadu shodných ploch nebo ručních bodů a obnovte ji u záběru ze stejného místa.'],
   ['Přiblížení', 'Roztáhněte dva prsty nad snímkem. Tažením mimo body posunete výřez.'],
   ['Export', 'Ikona stažení zabalí snímky, výsledky i prompt do ZIP.'],
   ['Soukromí', 'Fotky zůstávají v telefonu. První výpočet stáhne asi 51 MB modelu a knihovny.']
@@ -845,16 +874,18 @@ $('export-form').onsubmit = async event => {
     calibration: { single: calibrations().one, series: calibrations().multi },
     depthMap: { shown: showDepth },
     rangeCalibration: { enabled: rangeEnabled, references: rangeReferences,
+      effectiveReferences: effectiveRanges(), profileName: appliedScene?.name ?? null,
       single: rangeCalibrations().one, series: rangeCalibrations().multi,
       draft: rangeEditing ? { point: anchors[0] ?? null, inputCentimeters: $('range-known').value } : null },
     scaleDraft: scaling && !rangeEditing && measureMode !== 'plane' ? {
       inputCentimeters: $('known').value, segmentIndex: editingSegment, frameIndex: calibrationView, points: focusPoints(anchors), quality: draftQuality(), snapProposal, surfaceSide
     } : null,
-    planeReference: planeReference ? { points: focusPoints(planeReference.points),
-      widthMeters: planeReference.calibration.widthMeters, heightMeters: planeReference.calibration.heightMeters,
-      name: planeReference.name ?? null, snapOrigin: planeReference.snapOrigin ?? null,
-      recognition: planeReference.automatic ? 'automatic' : 'manual',
-      appliedToDepth: Boolean(calibrations().one?.object), cameraPose: knownObjectPose(), centerComparison: objectComparison() } : null,
+    planeReference: planeReference ? exportArea(planeReference) : null,
+    planeReferences: planeReferences.map(exportArea),
+    areaCalibration: { factor: areaCalibration().factor, used: areaCalibration().used,
+      disagreement: areaCalibration().disagreement, activePlaneId: planeReference?.id ?? null },
+    sceneProfile: appliedScene ? { name: appliedScene.name, alignmentError: appliedScene.error,
+      shift: appliedScene.shift, manualPoints: appliedScene.ranges.length } : null,
     planeDraft: scaling && measureMode === 'plane' ? { points: focusPoints(anchors),
       widthCentimeters: $('plane-width').value, heightCentimeters: $('plane-height').value,
       name: activeReferenceName(), placementMode: objectAreaMode,
@@ -894,7 +925,7 @@ $('compare').onclick = () => {
   const candidates = mode === 'plane' ? [['Rovina', planar]] : [['Jeden snímek', one]];
   if (mode !== 'plane' && captureMode === 'series') candidates.push(['Série', multi]);
   const lines = candidates.map(([label, estimate]) => [label, measure(estimate)]);
-  if (mode !== 'plane' && rangeReferences.length) {
+  if (mode !== 'plane' && effectiveRanges().length) {
     lines.push(['Snímek · automatický odhad', measure(automaticOne)], ['Snímek · po kalibraci hloubky', measure(correctedOne)]);
     if (series) lines.push(['Série · automatický odhad', measure(automaticMulti)], ['Série · po kalibraci hloubky', measure(correctedMulti)]);
   }
@@ -972,6 +1003,7 @@ for (const tab of document.querySelectorAll('[data-mode]')) tab.onclick = () => 
   const mode = tab.dataset.mode;
   if (mode === measureMode) return;
   setMode(mode);
+  reviewingAreas = false;
   if (mode === 'plane' && !planeReference) openScale();
   else if (mode !== 'plane' && !single && !busy && !failed) infer();
   else render();
@@ -1211,47 +1243,48 @@ $('range-form').onsubmit = event => {
   render();
 };
 
-function knownObjectPose() {
-  if (!planeReference || !single) return null;
-  if (poseCache?.reference !== planeReference || poseCache?.single !== single) {
-    const { points: corners, calibration } = planeReference;
-    const pose = rectangleCameraDistance(corners, calibration.widthMeters, calibration.heightMeters, single.views[0]);
-    poseCache = { reference: planeReference, single, pose };
-  }
-  return poseCache.pose;
+function comparisonFor(reference) {
+  const ranges = effectiveRanges();
+  const cached = comparisonCache.get(reference);
+  if (cached?.single === single && cached?.ranges === ranges && cached?.enabled === rangeEnabled) return cached.result;
+  const view = single?.views[0];
+  const manual = calibrateRanges(view && (point => depthPoint(view, point)), ranges);
+  const result = compareArea(reference, view, manual, rangeEnabled);
+  comparisonCache.set(reference, { single, ranges, enabled: rangeEnabled, result });
+  return result;
 }
 
-function objectComparison() {
-  const pose = knownObjectPose();
-  if (!pose) return null;
-  if (objectComparisonCache?.pose !== pose || objectComparisonCache.references !== rangeReferences ||
-      objectComparisonCache.enabled !== rangeEnabled) {
-    const view = single.views[0];
-    const sample = point => depthPoint(view, point);
-    const center = sample(pose.point);
-    const relative = center ? Math.hypot(...center.xyz) : null;
-    const fit = calibrateRanges(sample, rangeReferences);
-    const manualMeters = relative && fit?.factor ? relative * fit.factor : null;
-    const differenceMeters = manualMeters == null ? null : Math.abs(pose.meters - manualMeters);
-    const conflict = Boolean(rangeEnabled && manualMeters && differenceMeters >= .15 && differenceMeters / manualMeters >= .20);
-    const comparison = { point: pose.point, perspectiveMeters: pose.meters, manualMeters, differenceMeters,
-      manualEnabled: rangeEnabled && Boolean(fit?.factor), conflict, factor: relative ? pose.meters / relative : null };
-    objectComparisonCache = { pose, references: rangeReferences, enabled: rangeEnabled, comparison };
-  }
-  return objectComparisonCache.comparison;
+function areaCalibration() {
+  const ranges = effectiveRanges();
+  if (areaCache?.references === planeReferences && areaCache.single === single &&
+      areaCache.ranges === ranges && areaCache.enabled === rangeEnabled) return areaCache.result;
+  const result = fitAreas(planeReferences.map(reference => ({ id: reference.id, enabled: reference.enabled,
+    ...comparisonFor(reference) })));
+  areaCache = { references: planeReferences, single, ranges, enabled: rangeEnabled, result };
+  return result;
+}
+
+function exportArea(reference) {
+  const assessment = areaCalibration().areas.find(area => area.id === reference.id);
+  return { id: reference.id, number: reference.number, points: reference.points,
+    widthMeters: reference.calibration.widthMeters, heightMeters: reference.calibration.heightMeters,
+    name: reference.name ?? null, enabled: reference.enabled, snapOrigin: reference.snapOrigin ?? null,
+    recognition: reference.recognition ?? (reference.automatic ? 'automatic' : 'manual'),
+    appliedToDepth: Boolean(assessment?.accepted), reason: assessment?.issue ?? null,
+    cameraPose: assessment?.pose ?? null, centerComparison: assessment ?? null };
 }
 
 function renderObjectComparison(measuring) {
   const panel = $('plane-object-result');
-  const pose = measuring && knownObjectPose();
+  const comparison = measuring && planeReference ? comparisonFor(planeReference) : null;
+  const pose = comparison?.pose;
   const waiting = objectDistanceRequested && busy;
   panel.hidden = !measuring || !planeReference || !(single || waiting);
   if (panel.hidden) return;
-  const comparison = pose ? objectComparison() : null;
   $('object-center-title').textContent = planeReference.name ?
     'Střed předmětu „' + planeReference.name + '“ od kamery' : 'Střed obdélníku od kamery';
-  $('object-center-values').hidden = !comparison;
-  $('object-perspective').textContent = comparison ? formatted(comparison.perspectiveMeters) : '—';
+  $('object-center-values').hidden = !pose;
+  $('object-perspective').textContent = pose ? formatted(comparison.perspectiveMeters) : '—';
   $('object-manual-distance').textContent = comparison?.manualMeters != null ? formatted(comparison.manualMeters) : '—';
   $('object-manual-label').textContent = comparison?.manualMeters != null && !comparison.manualEnabled ?
     'Ruční kalibrace (vypnutá)' : 'Ruční kalibrace';
@@ -1342,7 +1375,7 @@ function openObject(item, edit) {
   if (kind === 'rectangle' && measureMode !== 'plane') {
     returnFromArea = measureMode;
     setMode('plane');
-    openScale();
+    openScale(null);
   } else if (kind === 'segment' && measureMode === 'plane') {
     const next = returnFromArea ?? 'camera';
     returnFromArea = null;
@@ -1370,7 +1403,8 @@ function openObject(item, edit) {
 
 function showLibrary() {
   const query = $('object-search').value.toLocaleLowerCase('cs').trim();
-  const entries = [A4, ...objectLibrary].filter(item => item.name.toLocaleLowerCase('cs').includes(query));
+  const entries = [A4, ...objectLibrary].filter(item => (!fromAreaReview || item.kind === 'rectangle') &&
+    item.name.toLocaleLowerCase('cs').includes(query));
   const rows = entries.map(item => {
     const row = document.createElement('div');
     row.className = 'object-row';
@@ -1403,12 +1437,13 @@ function showLibrary() {
   if (!rows.length) $('object-list').textContent = 'Žádný předmět neodpovídá hledání.';
 }
 
-$('object-open').onclick = () => {
+function openObjectLibrary() {
   objectLibrary = readReferenceLibrary(libraryStorage);
   $('object-search').value = '';
   showLibrary();
   $('object-dialog').showModal();
-};
+}
+$('object-open').onclick = openObjectLibrary;
 $('object-search').oninput = showLibrary;
 $('object-new').onclick = () => openObject(null, true);
 $('object-custom').onclick = () => {
@@ -1428,6 +1463,10 @@ function findObject(focus) {
   const canvas = thumbnail(frame, Math.round(frame.width * factor), Math.round(frame.height * factor));
   const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
   const detected = detectObjectArea(data, selectedObject(), focus);
+  if (detected.points && duplicateArea(detected.points)) {
+    detected.points = null;
+    detected.issue = 'duplicate';
+  }
   if (detected.points) {
     snapProposal = { points: detected.points, corners: [true, true, true, true], automatic: true };
     autoArea = true;
@@ -1436,6 +1475,7 @@ function findObject(focus) {
     if (snapProposal?.automatic) snapProposal = undefined;
     autoArea = false;
     areaMessage = detected.issue === 'sample-needed' ? 'Předmět zatím nemá výřez. Označte ho ručně a uložte v knihovně.' :
+      detected.issue === 'duplicate' ? 'Tato plocha už je v seznamu. Klepněte do dalšího předmětu nebo použijte Ručně.' :
       detected.issue === 'ambiguous' ? 'Vidím více možností. Klepněte do předmětu nebo použijte Ručně.' :
         'Plochu se nepodařilo rozpoznat. Klepněte do předmětu nebo použijte Ručně.';
   }
@@ -1577,13 +1617,306 @@ function loadSegment(index) {
   $('known').value = item ? String(item.meters * 100).replace('.', ',') : '';
 }
 
-function openScale() {
+const areaColors = ['#b7fa43', '#82e6f3', '#ffd19b', '#e9afea', '#b5c5fc'];
+const areaColor = reference => areaColors[(reference.number - 1) % areaColors.length];
+const areaName = reference => reference.name ?? 'Plocha ' + reference.number;
+const areaReasons = {
+  waiting: 'Čeká na výpočet hloubky', pose: 'Z rohů nevyšel spolehlivý odhad perspektivy',
+  depth: 'Ve středu plochy chybí hloubka', edge: 'Střed plochy leží u hloubkové hrany',
+  manual: 'Rozpor s ruční kalibrací', disagreement: 'Měřítko se rozchází s ostatními plochami',
+  disabled: 'Vypnutá pro hloubku'
+};
+
+function areaLabelPoint(reference) {
+  const corner = reference.points[0];
+  return { x: limit(box.x + corner.x * box.width + 12, 12, stage.clientWidth - 12),
+    y: limit(box.y + corner.y * box.height - 11, 12, stage.clientHeight - 12) };
+}
+
+function paintAreas() {
+  const assessments = areaCalibration().areas;
+  for (const reference of planeReferences) {
+    if (scaling && editingAreaId === reference.id) continue;
+    const assessment = assessments.find(area => area.id === reference.id);
+    const color = areaColor(reference);
+    ink.save();
+    ink.strokeStyle = color;
+    ink.lineWidth = measureMode === 'plane' && reference === planeReference ? 2.8 : 1.8;
+    if (!reference.enabled || assessment.issue && assessment.issue !== 'waiting') ink.setLineDash([5, 4]);
+    ink.beginPath();
+    for (const [i, point] of reference.points.entries()) {
+      const x = box.x + point.x * box.width, y = box.y + point.y * box.height;
+      if (i === 0) ink.moveTo(x, y);
+      else ink.lineTo(x, y);
+    }
+    ink.closePath();
+    ink.fillStyle = color;
+    ink.globalAlpha = .16;
+    ink.fill();
+    ink.globalAlpha = 1;
+    ink.stroke();
+    const label = areaLabelPoint(reference);
+    ink.fillRect(label.x - 11, label.y - 10, 22, 20);
+    ink.fillStyle = '#09190f';
+    ink.textAlign = 'center';
+    ink.textBaseline = 'middle';
+    ink.font = 'bold 13px system-ui';
+    ink.fillText(reference.number, label.x, label.y);
+    ink.restore();
+  }
+}
+
+function duplicateArea(corners, references = planeReferences) {
+  return references.some(reference => reference.id !== editingAreaId && corners.every(point =>
+    reference.points.some(other => Math.hypot(point.x - other.x, point.y - other.y) < .027)));
+}
+
+function simpleButton(label, action) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.onclick = action;
+  return button;
+}
+
+function renderAreas() {
+  const result = areaCalibration();
+  $('area-analyze').hidden = !planeReferences.length || Boolean(single);
+  $('area-analyze').disabled = busy;
+  $('area-count').textContent = planeReferences.length ? 'Použito ' + result.used + ' z ' + planeReferences.length : '';
+  $('area-review-note').textContent = !planeReferences.length ? 'Přidejte známou plochu. Pro srovnání zvolte předměty v různých vzdálenostech.' :
+    result.disagreement ? 'Plochy se neshodují. Zkontrolujte rohy nebo přidejte další nezávislou plochu.' :
+    !single ? 'Společné měřítko bude dostupné po výpočtu hloubky.' :
+    rangeEnabled && rangeCalibrations().one?.factor ? 'Pro měření má přednost ruční hloubková kalibrace.' : '';
+  const open = new Set([...$('area-list').querySelectorAll('details[open]')].map(row => row.dataset.id));
+  const rows = planeReferences.map(reference => {
+    const fit = result.areas.find(area => area.id === reference.id);
+    const row = document.createElement('details');
+    row.className = 'area-row';
+    row.dataset.id = reference.id;
+    row.open = open.has(reference.id);
+    const summary = document.createElement('summary');
+    const marker = document.createElement('span');
+    marker.className = 'area-marker';
+    marker.style.background = areaColor(reference);
+    marker.textContent = reference.number;
+    const title = document.createElement('span');
+    title.className = 'area-row-name';
+    const name = document.createElement('strong');
+    name.textContent = areaName(reference);
+    const dimensions = document.createElement('small');
+    dimensions.textContent = dimensionsLabel({ kind: 'rectangle', ...reference.calibration });
+    title.append(name, dimensions);
+    const state = document.createElement('span');
+    state.className = 'area-row-state';
+    state.textContent = fit.accepted ? 'Použito' : fit.issue === 'waiting' ? 'Čeká' :
+      fit.issue === 'disabled' ? 'Vypnuto' : 'Prověřit';
+    state.toggleAttribute('data-review', !fit.accepted);
+    summary.append(marker, title, state);
+
+    const body = document.createElement('div');
+    body.className = 'area-detail';
+    const description = document.createElement('p');
+    const sources = fit.pose ? [
+      'Perspektiva ' + formatted(fit.perspectiveMeters),
+      fit.manualMeters != null ? 'Ruční kalibrace ' + formatted(fit.manualMeters) : ''
+    ].filter(Boolean).join(' · ') : '';
+    description.textContent = [areaReasons[fit.issue], sources].filter(Boolean).join('. ');
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    actions.append(simpleButton('Upravit rohy', () => editArea(reference)),
+      simpleButton(reference.enabled ? 'Vypnout' : 'Zapnout', () => {
+        const updated = { ...reference, enabled: !reference.enabled };
+        planeReferences = planeReferences.map(item => item === reference ? updated : item);
+        if (planeReference === reference) planeReference = updated;
+        render();
+      }));
+    if (measureMode === 'plane' && planeReference !== reference) actions.append(simpleButton('Měřit v rovině', () => {
+      planeReference = reference;
+      validation.plane = null;
+      reviewingAreas = false;
+      render();
+    }));
+    actions.append(simpleButton('Odebrat', () => {
+      planeReferences = planeReferences.filter(item => item !== reference);
+      if (planeReference === reference) {
+        planeReference = planeReferences[0];
+        validation.plane = null;
+      }
+      render();
+    }));
+    body.append(description, actions);
+    row.append(summary, body);
+    return row;
+  });
+  $('area-list').replaceChildren(...rows);
+}
+
+function editArea(reference) {
+  reviewingAreas = false;
+  fromAreaReview = true;
+  if (measureMode !== 'plane') {
+    returnFromArea = measureMode;
+    setMode('plane');
+  }
+  openScale(reference);
+}
+
+$('area-analyze').onclick = () => {
+  if (!busy && !single && frame) infer();
+};
+$('areas').onclick = () => {
+  reviewingAreas = true;
+  render();
+};
+$('areas-done').onclick = () => {
+  reviewingAreas = false;
+  render();
+};
+$('area-add').onclick = () => {
+  editArea(null);
+  openObjectLibrary();
+};
+
+function frameSignature() {
+  const ratio = 140 / Math.max(frame.width, frame.height);
+  const canvas = thumbnail(frame, Math.round(frame.width * ratio), Math.round(frame.height * ratio));
+  return sceneSignature(canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height));
+}
+
+function sceneInputs() {
+  const fit = calibrateRanges(single && (point => depthPoint(single.views[0], point)), rangeReferences);
+  const ranges = rangeEnabled && fit && !fit.uncertain ? rangeReferences : [];
+  const usable = areaCalibration().areas.filter(area => area.accepted).map(area => area.id);
+  const areas = planeReferences.filter(area => usable.includes(area.id));
+  return { ranges, areas, eligible: ranges.length >= 2 || areas.length >= 2 };
+}
+
+function removeSceneAreas() {
+  planeReferences = planeReferences.filter(reference => !reference.profileId);
+  if (!planeReferences.includes(planeReference)) planeReference = planeReferences[0];
+}
+
+function useSceneProfile(profile, onCapture = false) {
+  const shift = matchScene(profile.signature, frameSignature());
+  if (!shift) return 'Záběr se s profilem neshoduje. Zkuste stejné místo, výřez a objektiv.';
+  const ranges = profile.ranges.flatMap(item => {
+    const point = moveScenePoint(item.point, shift);
+    return point ? [{ ...item, point }] : [];
+  });
+  const retained = planeReferences.filter(item => !item.profileId);
+  const areas = profile.areas.flatMap(item => {
+    const corners = item.points.map(point => moveScenePoint(point, shift));
+    if (corners.some(point => !point) || duplicateArea(corners, retained)) return [];
+    const calibration = calibratePlane(corners, item.widthMeters, item.heightMeters);
+    if (!calibration) return [];
+    return [{ ...item, id: crypto.randomUUID(), points: corners, calibration, enabled: true,
+      profileId: profile.id, recognition: 'profile' }];
+  });
+  if (ranges.length < 2 && areas.length < 2 && retained.length + areas.length < 2) {
+    return 'Ve výřezu zbylo příliš málo použitelných referencí.';
+  }
+  removeSceneAreas();
+  for (const area of areas) area.number = nextAreaNumber++;
+  planeReferences = [...planeReferences, ...areas];
+  planeReference ??= planeReferences[0];
+  appliedScene = { id: profile.id, name: profile.name, ranges: ranges.length >= 2 ? ranges : [], shift: { x: shift.x, y: shift.y },
+    error: shift.error };
+  validation.camera = validation.pair = validation.plane = null;
+  log('profile', profile.name + ' · ' + areas.length + ' ploch');
+  if (!onCapture) {
+    if (!single && !busy) infer();
+    render();
+  }
+  return '';
+}
+
+function renderSceneProfiles(message = '') {
+  const profiles = readSceneProfiles(libraryStorage);
+  $('scene-save').disabled = !sceneInputs().eligible;
+  $('scene-requirements').textContent = $('scene-save').disabled ?
+    'K uložení přidejte alespoň dvě shodné plochy nebo dva spolehlivé ruční body.' : '';
+  $('scene-status').textContent = message || (appliedScene ? 'Použitý profil: ' + appliedScene.name : '');
+  const rows = profiles.map(profile => {
+    const row = document.createElement('div');
+    row.className = 'scene-profile-row';
+    const action = simpleButton(profile.name + (profile.automatic ? ' · automaticky' : ''), () => {
+      try {
+        const problem = useSceneProfile(profile);
+        if (problem) renderSceneProfiles(problem);
+        else $('scene-dialog').close();
+      } catch {
+        renderSceneProfiles('Profil se nepodařilo otevřít.');
+      }
+    });
+    action.setAttribute('aria-label', 'Použít profil ' + profile.name);
+    const remove = simpleButton('Odebrat', () => {
+      try {
+        libraryStorage.setItem(SCENES_KEY, JSON.stringify(profiles.filter(item => item.id !== profile.id)));
+        if (appliedScene?.id === profile.id) {
+          appliedScene = undefined;
+          removeSceneAreas();
+          render();
+        }
+        renderSceneProfiles('Profil byl odebrán.');
+      } catch {
+        renderSceneProfiles('Profil se nepodařilo odebrat.');
+      }
+    });
+    remove.setAttribute('aria-label', 'Odebrat profil ' + profile.name);
+    row.append(action, remove);
+    return row;
+  });
+  if (appliedScene) rows.push(simpleButton('Odpojit aktuální profil', () => {
+    appliedScene = undefined;
+    removeSceneAreas();
+    render();
+    renderSceneProfiles('Profil byl odpojen.');
+  }));
+  $('scene-list').replaceChildren(...rows);
+}
+
+$('scene-open').onclick = $('range-scenes').onclick = () => {
+  $('scene-name').value = appliedScene?.name ?? '';
+  $('scene-automatic').checked = readSceneProfiles(libraryStorage).some(profile => profile.id === appliedScene?.id && profile.automatic);
+  renderSceneProfiles();
+  $('scene-dialog').showModal();
+};
+
+$('scene-save-form').onsubmit = event => {
+  event.preventDefault();
+  const name = $('scene-name').value.trim();
+  const { ranges, areas, eligible } = sceneInputs();
+  if (!name || !eligible) return;
+  const profiles = readSceneProfiles(libraryStorage);
+  const existing = profiles.find(profile => profile.name.toLocaleLowerCase('cs') === name.toLocaleLowerCase('cs'));
+  if (!existing && profiles.length >= 8) {
+    renderSceneProfiles('Je uloženo osm profilů. Před uložením dalšího jeden odeberte.');
+    return;
+  }
+  try {
+    const automatic = $('scene-automatic').checked;
+    const profile = { id: existing?.id ?? crypto.randomUUID(), name, signature: frameSignature(), ranges, automatic,
+      areas: areas.map(area => ({ name: area.name, objectId: area.objectId, points: area.points,
+        widthMeters: area.calibration.widthMeters, heightMeters: area.calibration.heightMeters })) };
+    const otherProfiles = profiles.filter(item => item !== existing)
+      .map(item => automatic && item.automatic ? { ...item, automatic: false } : item);
+    libraryStorage.setItem(SCENES_KEY, JSON.stringify([...otherProfiles, profile]));
+    renderSceneProfiles('Profil byl uložen v tomto zařízení.');
+  } catch {
+    renderSceneProfiles('Profil se nepodařilo uložit.');
+  }
+};
+
+function openScale(reference = planeReference) {
   if (measureMode === 'plane') {
     clearSnap();
-    loadObjectSelection(planeReference?.objectId);
-    snapOrigin = planeReference?.snapOrigin;
-    anchors = planeReference?.points.map(point => ({ ...point })) ?? [];
-    const rectangle = planeReference?.calibration;
+    editingAreaId = reference?.id;
+    calibrationView = 0;
+    loadObjectSelection(reference?.objectId);
+    snapOrigin = reference?.snapOrigin;
+    anchors = reference?.points.map(point => ({ ...point })) ?? [];
+    const rectangle = reference?.calibration;
     $('plane-width').value = rectangle ? String(rectangle.widthMeters * 100).replace('.', ',') : '';
     $('plane-height').value = rectangle ? String(rectangle.heightMeters * 100).replace('.', ',') : '';
   } else {
@@ -1592,7 +1925,7 @@ function openScale() {
   scaling = true;
   render();
 }
-$('scale').onclick = openScale;
+$('scale').onclick = () => openScale();
 $('depth-toggle').onclick = () => {
   showDepth = !showDepth;
   render();
@@ -1634,6 +1967,9 @@ $('remove-segment').onclick = () => {
 };
 $('cancel-scale').onclick = () => {
   scaling = false;
+  reviewingAreas = fromAreaReview;
+  fromAreaReview = false;
+  editingAreaId = undefined;
   if (returnFromArea) {
     setMode(returnFromArea);
     returnFromArea = null;
@@ -1654,8 +1990,22 @@ $('scale-form').onsubmit = event => {
     }
     const calibration = draftPlane();
     if (!calibration || snapProposal) return;
+    if (duplicateArea(anchors)) {
+      $('object-message').textContent = 'Tato plocha už je mezi referencemi.';
+      return;
+    }
     const named = activeReferenceName();
-    planeReference = { points: anchors, calibration, name: named, objectId: named ? objectId : null, snapOrigin, automatic: autoArea };
+    const previous = planeReferences.find(reference => reference.id === editingAreaId);
+    const saved = { id: previous?.id ?? crypto.randomUUID(), number: previous?.number ?? nextAreaNumber++,
+      enabled: previous?.enabled ?? true, points: anchors, calibration,
+      name: named, objectId: named ? objectId : null, snapOrigin, automatic: autoArea };
+    planeReferences = previous ? planeReferences.map(reference => reference === previous ? saved : reference) :
+      [...planeReferences, saved];
+    planeReference = saved;
+    validation.plane = null;
+    editingAreaId = undefined;
+    reviewingAreas = fromAreaReview;
+    fromAreaReview = false;
     log('scale', 'Rovina · ' + times.format(calibration.widthMeters * 100) + ' × ' +
       times.format(calibration.heightMeters * 100) + ' cm');
   } else {
@@ -1684,7 +2034,6 @@ $('scale-form').onsubmit = event => {
   if (returnFromArea) {
     setMode(returnFromArea);
     returnFromArea = null;
-    appliedObjectDepth = true;
     if (!single && !busy) {
       infer();
       return;

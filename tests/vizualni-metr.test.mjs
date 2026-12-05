@@ -1,3 +1,5 @@
+import { fitAreas } from '../module-src/vizualni-metr/area-calibration.mjs';
+import { sceneSignature, matchScene, moveScenePoint } from '../module-src/vizualni-metr/scene-profiles.mjs';
 import { A4, readReferenceLibrary, storeReferenceObject } from '../module-src/vizualni-metr/reference-library.mjs';
 import { calibrateRanges, estimateWithRanges } from '../module-src/vizualni-metr/range-calibration.mjs';
 import { snapEdge, snapRectangle } from '../module-src/vizualni-metr/edge-snap.mjs';
@@ -402,4 +404,46 @@ test('export reuses the captured PNG even if the corresponding canvas later beco
   const files = await exportEntries([frame], {});
   assert.deepEqual(files['snimky/01.png'], Uint8Array.of(81, 92));
   await assert.rejects(exportEntries([{ ...frame, snapshot: Promise.resolve(null) }], {}), { code: 'snapshot' });
+});
+
+test('uses a weighted majority of independent object factors and withholds an ambiguous split', () => {
+  const observations = [1.50, 1.53, 2.62].map((factor, id) => ({ id, factor, weight: 1, enabled: true }));
+  const majority = fitAreas(observations);
+  assert.equal(majority.used, 2);
+  assert.equal(majority.disagreement, false);
+  assert.ok(Math.abs(majority.factor - Math.sqrt(1.50 * 1.53)) < .001);
+  assert.equal(majority.areas[2].issue, 'disagreement');
+  const split = fitAreas([observations[0], observations[2]]);
+  assert.equal(split.factor, null);
+  assert.equal(split.disagreement, true);
+  assert.equal(fitAreas([1, 1.1, 1.24].map((factor, id) =>
+    ({ id, factor, weight: 1, enabled: true }))).factor, null);
+
+  const manual = fitAreas([{ ...observations[0], issue: 'manual' }, { ...observations[1], enabled: false }]);
+  assert.equal(manual.factor, null);
+  assert.deepEqual(manual.areas.map(area => area.issue), ['manual', 'disabled']);
+});
+
+test('allows a small shift and exposure change for saved scenes and rejects changed framing or local content', () => {
+  const width = 90, height = 68;
+  function make(lightAt) {
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const value = lightAt(x, y);
+        data.set([value, value, value, 255], (y * width + x) * 4);
+      }
+    }
+    return sceneSignature({ width, height, data });
+  }
+  const texture = (x, y) => 35 + (x * 19 ^ y * 17) % 147;
+  const original = make(texture);
+  const shifted = make((x, y) => texture(x - 2, y + 1) + 9);
+  const shift = matchScene(original, shifted);
+  close(shift.x, 2 / width);
+  close(shift.y, -1 / height);
+  assert.deepEqual(moveScenePoint({ x: .5, y: .5 }, shift), { x: .5 + shift.x, y: .5 + shift.y });
+  assert.equal(moveScenePoint({ x: .99, y: .5 }, shift), null);
+  assert.equal(matchScene(original, make((x, y) => x < 42 && y < 28 ? 250 : texture(x, y))), null);
+  assert.equal(matchScene(original, make((x, y) => texture(x - 8, y))), null);
 });
