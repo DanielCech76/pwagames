@@ -77,16 +77,34 @@
     <p id="method"></p>
     <p id="quality"></p>
     <p id="calibration-summary"></p>
+    <p id="range-comparison"></p>
     <div class="actions">
       <button id="retake" class="primary"><svg><use href="#i-camera"/></svg><span>Nový snímek</span></button>
       <button id="scale"><svg><use href="#i-ruler"/></svg><span>Měřítko</span></button>
       <button id="compare" hidden>Porovnat</button>
+      <button id="range-calibrate" hidden>Kalibrace hloubky</button>
     </div>
   </section>
   <section id="scale-controls" class="sheet" hidden>
     <h2 id="scale-title">Měřítko</h2>
     <p id="scale-instruction">Označte dva konce známé délky na dobře viditelném povrchu blízko měřených bodů.</p>
     <p id="scale-quality" role="status"></p>
+    <form id="range-form" hidden>
+      <label for="range-select">Kalibrační bod</label>
+      <div class="calibration-row">
+        <select id="range-select"></select>
+        <button id="range-remove" type="button">Odebrat bod</button>
+      </div>
+      <label for="range-known">Odhadnutá vzdálenost od kamery v cm</label>
+      <input id="range-known" inputmode="decimal" autocomplete="off" placeholder="např. 180">
+      <p id="range-draft-result" role="status"></p>
+      <label class="range-switch"><input type="checkbox" id="range-enabled" checked> Použít hloubkovou kalibraci</label>
+      <div id="range-points-list"></div>
+      <div class="actions">
+        <button id="range-back" type="button">Zpět</button>
+        <button id="range-save" class="primary" type="submit" disabled>Uložit bod</button>
+      </div>
+    </form>
     <form id="scale-form">
       <div id="depth-dimension">
         <div id="snap-tools" hidden>

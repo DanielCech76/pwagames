@@ -70,7 +70,7 @@ button.icon { width: 44px; padding: 0; }
 #shots { display: flex; gap: .35rem; }
 #shots span, #shots canvas { display: block; width: 54px; height: 44px; border: 1px solid var(--line); border-radius: .4rem; object-fit: cover; }
 #shots span { border-style: dashed; }
-#known, #validation-cm, #plane-width, #plane-height { width: 100%; background: #0c1912; border: 1px solid var(--line); color: #fff; border-radius: .6rem; min-height: 46px; padding: .4rem .65rem; font-size: 1.15rem; }
+#known, #range-known, #validation-cm, #plane-width, #plane-height { width: 100%; background: #0c1912; border: 1px solid var(--line); color: #fff; border-radius: .6rem; min-height: 46px; padding: .4rem .65rem; font-size: 1.15rem; }
 #scale-form label { display: block; margin: .55rem 0 .25rem; }
 footer { padding: .25rem .85rem max(.4rem, env(safe-area-inset-bottom)); text-align: center; }
 footer progress { width: min(100%, 18rem); accent-color: var(--lime); }
@@ -132,3 +132,10 @@ dialog dd { margin: 0; }
 #snap-tools { margin: .45rem 0 .65rem; }
 #snap-info { color: #b6deee; font-size: .88rem; }
 #snap-info:empty { display: none; }
+
+#range-form > label { display: block; margin: .55rem 0 .25rem; }
+#range-form .range-switch { display: flex; align-items: center; gap: .45rem; }
+#range-form .range-switch input { width: 1.17rem; height: 1.17rem; accent-color: var(--lime); }
+#range-comparison, #range-draft-result { color: #b6deee; font-size: .88rem; }
+#range-comparison:empty { display: none; }
+#range-points-list { font-size: .86rem; color: var(--muted); }
