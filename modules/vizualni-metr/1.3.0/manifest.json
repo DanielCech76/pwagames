@@ -1,0 +1,85 @@
+{
+  "format": 1,
+  "id": "vizualni-metr",
+  "version": "1.3.0",
+  "apiVersion": 1,
+  "minCoreVersion": "2.1.2",
+  "maxCoreMajor": 2,
+  "dataSchema": 1,
+  "name": "Vizuální metr",
+  "description": "Odhad vzdálenosti od kamery a mezi dvěma body z fotky nebo série snímků.",
+  "icon": "📏",
+  "theme": "green",
+  "permissions": [
+    "Kamera (až po zapnutí)"
+  ],
+  "fullscreen": false,
+  "entry": "index.html",
+  "files": [
+    {
+      "path": "LICENSE-fflate.txt",
+      "size": 1069,
+      "sha256": "805f6cb28bb8b6d3a0badd83c93bccd9671fa01a3b4b92b7042b0743325ac243"
+    },
+    {
+      "path": "app.mjs",
+      "size": 35776,
+      "sha256": "4613f0ade56f8b017df42a176b3d784b5a7a34fe4ea7a5f259de74d46802de65"
+    },
+    {
+      "path": "bridge.js",
+      "size": 1994,
+      "sha256": "274714f9194d58b1c8f24f5d0357981e316ba77242bf47ad9063fd8163aae433"
+    },
+    {
+      "path": "camera-model.mjs",
+      "size": 1445,
+      "sha256": "bd93d56c9b3b4a81d617cf9fffcc14b27e7f8a7d8e091b04520b04166d1f3133"
+    },
+    {
+      "path": "depth-config.mjs",
+      "size": 273,
+      "sha256": "7ff15ef7f0d56f535cf79520e04c5c5f9940fd34a3ac714a0e9eb29324e5b55b"
+    },
+    {
+      "path": "depth-worker.mjs",
+      "size": 6075,
+      "sha256": "9f2b2ccd469717788f9338485abe7112ded362c314521bc0edcd232c71019b40"
+    },
+    {
+      "path": "export.mjs",
+      "size": 3838,
+      "sha256": "db52af6fb04bad3d58541353a07e46a489a38df8c64e2f45ca031039285f787b"
+    },
+    {
+      "path": "fflate.js",
+      "size": 32665,
+      "sha256": "c3b34f2e9f5e74d4d7d64e01cac7a0c01954c6c406414d42185c7b53d6875ddf"
+    },
+    {
+      "path": "geometry.mjs",
+      "size": 9533,
+      "sha256": "2e56a0cd93ab4b0ee920ed932fdeb407050b507e402ef4bbd1b3b414e8c2934c"
+    },
+    {
+      "path": "index.html",
+      "size": 7137,
+      "sha256": "47eefa66edaaba443abaebf990306d7a8639603e9d52a65eccfb979bff898508"
+    },
+    {
+      "path": "plane.mjs",
+      "size": 2959,
+      "sha256": "de395bee121b15afbeb6439fbd00af7e28cebc9a0ac423fc9d683b6209459747"
+    },
+    {
+      "path": "style.css",
+      "size": 6265,
+      "sha256": "4837b09ee506c0adb194fe4336d0474b22a9da80ff7a0137fbd94ec3382db006"
+    },
+    {
+      "path": "viewport.mjs",
+      "size": 1180,
+      "sha256": "6e99a2d8523ce8a2a0edcaadfb1593e51410faf9cb99e12d5ba1353c315b3a32"
+    }
+  ]
+}
