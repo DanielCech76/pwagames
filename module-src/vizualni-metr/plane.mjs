@@ -1,3 +1,5 @@
+import { validIntrinsics } from './camera-model.mjs';
+
 const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 
 function solve(rows) {
@@ -61,4 +63,48 @@ export function planeEstimate(plane, points) {
   const [a, b] = points.map(point => projectOnPlane(plane, point));
   if (!a || !b) return { meters: null, issue: 'projection' };
   return { meters: Math.hypot(a.x - b.x, a.y - b.y), outside: a.outside || b.outside };
+}
+
+// Recover pose from the four known corners in normalized camera coordinates.
+// Reject inconsistent homographies before reporting a metric camera distance.
+export function rectangleCameraDistance(points, widthMeters, heightMeters, view) {
+  if (!view || !calibratePlane(points, widthMeters, heightMeters)) return null;
+  const { intrinsics, width, height } = view;
+  if (!validIntrinsics(intrinsics, width, height)) return null;
+  const [fx, , cx, , fy, cy] = intrinsics;
+  const hw = widthMeters / 2, hh = heightMeters / 2;
+  const rectangle = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
+  const rows = rectangle.flatMap(([x, y], i) => {
+    const u = (points[i].x * width - cx) / fx, v = (points[i].y * height - cy) / fy;
+    return [[x, y, 1, 0, 0, 0, -u * x, -u * y, u],
+      [0, 0, 0, x, y, 1, -v * x, -v * y, v]];
+  });
+  const matrix = solve(rows);
+  if (!matrix || !matrix.every(Number.isFinite)) return null;
+  const [a, b, c, d, e, f, g, h] = matrix;
+  const first = [a, d, g], second = [b, e, h];
+  const n1 = Math.hypot(...first), n2 = Math.hypot(...second);
+  if (!(n1 > 0 && n2 > 0) || Math.max(n1, n2) / Math.min(n1, n2) > 1.18) return null;
+  const xAxis = first.map(value => value / n1);
+  const dot = xAxis.reduce((sum, v, i) => sum + v * second[i], 0);
+  if (Math.abs(dot) / n2 > .16) return null;
+  const perpendicular = second.map((value, i) => value - dot * xAxis[i]);
+  const normalizer = Math.hypot(...perpendicular);
+  const yAxis = perpendicular.map(value => value / normalizer);
+  const axial = 2 / (n1 + n2);
+  const translation = [axial * c, axial * f, axial];
+  const center = { x: (c * fx + cx) / width, y: (f * fy + cy) / height };
+  let maxError = 0;
+  let shortest = Infinity;
+  for (const [i, [x, y]] of rectangle.entries()) {
+    const camera = translation.map((v, j) => v + x * xAxis[j] + y * yAxis[j]);
+    if (!(camera[2] > 0)) return null;
+    const px = camera[0] / camera[2] * fx + cx, py = camera[1] / camera[2] * fy + cy;
+    const point = points[i], next = points[(i + 1) % points.length];
+    maxError = Math.max(maxError, Math.hypot(px - point.x * width, py - point.y * height));
+    shortest = Math.min(shortest, Math.hypot((next.x - point.x) * width, (next.y - point.y) * height));
+  }
+  if (maxError > Math.max(1.8, shortest * .12)) return null;
+  const meters = Math.hypot(...translation);
+  return Number.isFinite(meters) ? { meters, point: center, maxErrorPixels: maxError } : null;
 }
