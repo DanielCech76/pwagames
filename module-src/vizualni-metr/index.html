@@ -51,6 +51,10 @@
       <button id="zoom-reset" aria-label="Obnovit zobrazení celého snímku" title="Celý snímek">1×</button>
       <button id="zoom-in" aria-label="Přiblížit" title="Přiblížit">+</button>
     </div>
+    <button id="depth-toggle" aria-pressed="false" title="Barevná mapa vzdáleností" hidden>Hloubka</button>
+    <div id="depth-legend" hidden>
+      <span id="depth-legend-near"></span><span class="depth-gradient"></span><span id="depth-legend-far"></span>
+    </div>
     <canvas id="loupe" width="100" height="100" aria-hidden="true" hidden></canvas>
     <div id="welcome">
       <svg><use href="#i-camera"/></svg>
@@ -72,6 +76,7 @@
     <output id="distance" aria-live="polite">—</output>
     <p id="method"></p>
     <p id="quality"></p>
+    <p id="calibration-summary"></p>
     <div class="actions">
       <button id="retake" class="primary"><svg><use href="#i-camera"/></svg><span>Nový snímek</span></button>
       <button id="scale"><svg><use href="#i-ruler"/></svg><span>Měřítko</span></button>
@@ -84,6 +89,21 @@
     <p id="scale-quality" role="status"></p>
     <form id="scale-form">
       <div id="depth-dimension">
+        <label for="segment-select">Kalibrační úsek</label>
+        <div class="calibration-row">
+          <select id="segment-select"></select>
+          <button id="remove-segment" type="button" aria-label="Odebrat kalibrační úsek">Odebrat</button>
+        </div>
+        <div id="calibration-views" hidden>
+          <label for="calibration-view">Záběr pro označení stejných konců A a B</label>
+          <div class="calibration-row">
+            <select id="calibration-view">
+              <option value="0">První</option><option value="1">Druhý</option><option value="2">Třetí</option>
+            </select>
+            <button id="suggest-anchors" type="button">Navrhnout body</button>
+            <button id="skip-anchors" type="button">Zakryto</button>
+          </div>
+        </div>
         <label for="known">Známá délka v cm</label>
         <input id="known" inputmode="decimal" autocomplete="off" placeholder="40">
       </div>

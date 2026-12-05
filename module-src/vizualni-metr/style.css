@@ -112,3 +112,19 @@ dialog dd { margin: 0; }
 .switch button { min-width: 0; gap: .28rem; font-size: .94rem; }
 .switch button svg { width: 1.05rem; height: 1.05rem; }
 @media (max-width: 350px) { .switch button { font-size: .8rem; } .switch button svg { display: none; } }
+
+#depth-toggle, #depth-legend { position: absolute; z-index: 1; background: #10251fee; }
+#depth-toggle { top: .45rem; right: .45rem; }
+#depth-toggle[aria-pressed="true"] { color: #b7fa43; border-color: #b7fa43; }
+#depth-legend {
+  display: flex; align-items: center; gap: .45rem; bottom: .45rem; left: .45rem;
+  max-width: calc(100% - .9rem); padding: .3rem .55rem; border-radius: .6rem; font-size: .78rem;
+}
+.depth-gradient {
+  display: block; width: clamp(42px, 13vw, 110px); height: .6rem; border-radius: .5rem;
+  background: linear-gradient(90deg, #0e2b86, #1471be, #2aa88d, #a2c73d, #ffcf35, #f65e20);
+}
+#scene:has(#depth-legend:not([hidden])) #zoom-tools { bottom: 2.45rem; }
+.calibration-row { display: flex; flex-wrap: wrap; gap: .35rem; }
+.calibration-row select { flex: 1; min-height: 44px; padding: 0 .4rem; border-radius: .5rem; color: inherit; background: #0c1912; }
+#calibration-summary { font-size: .87rem; color: #bad1c5; }
