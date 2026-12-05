@@ -1,4 +1,7 @@
-import { contain, depthPoint, meterEstimate, seriesPoint } from './geometry.mjs';
+import { depthPoint, meterEstimate, seriesPoint } from './geometry.mjs';
+import { imageBox, initialView, MAX_ZOOM, zoomAt } from './viewport.mjs';
+import { exportEntries } from './export.mjs';
+import { INPUT_LONG_EDGE } from './depth-config.mjs';
 
 const $ = id => document.getElementById(id);
 const main = $('meter');
@@ -10,6 +13,7 @@ const loupe = $('loupe');
 const context = photo.getContext('2d');
 const ink = marks.getContext('2d');
 const dialog = $('info');
+const exportDialog = $('export-dialog');
 const host = window.ArcadeHost;
 const length = new Intl.NumberFormat('cs-CZ', { maximumSignificantDigits: 2 });
 const times = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 2 });
@@ -25,7 +29,8 @@ let captures = [];
 let frame;
 let captureMode = 'single';
 let measureMode = 'camera';
-let points = [];
+const pointSets = { camera: [], pair: [] };
+let points = pointSets.camera;
 let anchors = [];
 let reference;
 let scaling = false;
@@ -35,10 +40,22 @@ let failed = false;
 let taskTime;
 let single;
 let series;
-let drag;
 let box;
+let view = initialView();
+const pointers = new Map();
+let gesture;
+let events = [];
+let lastIssue = null;
+
+function log(kind, message) {
+  const previous = events.at(-1);
+  if (previous?.kind === kind && previous?.message === message) return;
+  events.push({ time: new Date().toISOString(), kind, message });
+  if (events.length > 50) events.shift();
+}
 
 function status(message = '', progress = false, portion = null) {
+  if (message) log(progress ? 'progress' : 'status', message);
   $('status').textContent = message;
   $('progress').hidden = !progress;
   if (portion == null) $('progress').removeAttribute('value');
@@ -116,19 +133,20 @@ function tooSimilar(first, other) {
   return delta / (32 * 24 * 3) < 3;
 }
 
-function acceptFrame(image) {
-  if (captures.length && (Math.abs(image.width / image.height - captures[0].width / captures[0].height) > .025 ||
-    tooSimilar(captures.at(-1), image))) {
+function acceptFrame(image, source) {
+  if (captures.length && (Math.abs(image.width / image.height - captures[0].image.width / captures[0].image.height) > .025 ||
+    tooSimilar(captures.at(-1).image, image))) {
     status('Záběry se téměř neliší nebo mají jiný výřez. Posuňte telefon do strany a zachovejte orientaci.');
     return;
   }
-  captures.push(image);
+  captures.push({ image, source });
+  log('capture', source + ' · ' + captures.length);
   if (captureMode === 'series' && captures.length < 3) {
     status();
     render();
     return;
   }
-  frame = captures[0];
+  frame = captures[0].image;
   stopCamera();
   infer();
 }
@@ -144,13 +162,16 @@ function infer() {
   clearTimeout(taskTime);
   single = series = undefined;
   failed = false;
+  lastIssue = null;
   busy = true;
   status('Připravuji Depth Anything 3…', true);
   render();
   try {
     worker ??= new Worker(new URL('./depth-worker.mjs', import.meta.url), { type: 'module' });
     const running = worker;
-    function fail(message) {
+    function fail(message, detail = message) {
+      lastIssue = detail;
+      log('error', detail);
       cancelAnalysis();
       failed = true;
       status(message);
@@ -161,7 +182,7 @@ function infer() {
       taskTime = setTimeout(() => fail('Výpočet trval příliš dlouho. Zkontrolujte připojení nebo zkuste jeden snímek.'), 120000);
     }
     watchdog();
-    worker.onerror = () => fail('Hloubkový model se nepodařilo spustit.');
+    worker.onerror = event => fail('Hloubkový model se nepodařilo spustit.', event.message);
     worker.onmessage = ({ data }) => {
       if (running !== worker) return;
       if (data.type === 'progress') {
@@ -180,17 +201,19 @@ function infer() {
       } else if (data.type === 'error') {
         console.warn('Vizuální metr:', data.message);
         fail(single ? 'Sérii se nepodařilo zpracovat. K dispozici je odhad z prvního snímku.' :
-          'Model se nepodařilo načíst nebo spustit. Při prvním použití je potřeba připojení.');
+          'Model se nepodařilo načíst nebo spustit. Při prvním použití je potřeba připojení.', data.message);
       }
     };
-    const ratio = 322 / Math.max(frame.width, frame.height);
+    const ratio = INPUT_LONG_EDGE / Math.max(frame.width, frame.height);
     const width = Math.max(28, Math.round(frame.width * ratio / 14) * 14);
     const height = Math.max(28, Math.round(frame.height * ratio / 14) * 14);
-    const frames = captures.map(image => ({ width, height,
+    const frames = captures.map(({ image }) => ({ width, height,
       data: thumbnail(image, width, height).getContext('2d').getImageData(0, 0, width, height).data }));
     worker.postMessage({ frames }, frames.map(image => image.data.buffer));
   } catch (error) {
     console.warn('Vizuální metr:', error);
+    lastIssue = error.message;
+    log('error', lastIssue);
     cancelAnalysis();
     failed = true;
     status('Hloubkový model se nepodařilo spustit.');
@@ -202,10 +225,18 @@ function reset(keepCamera = false) {
   if (busy) cancelAnalysis();
   if (!keepCamera) stopCamera();
   captures = [];
-  frame = single = series = reference = drag = undefined;
+  frame = single = series = reference = undefined;
+  pointers.clear();
+  gesture = undefined;
+  view = initialView();
+  events = [];
+  lastIssue = null;
+  $('export-notes').value = '';
   photo.width = photo.height = marks.width = marks.height = 1;
   scaling = failed = false;
-  points = [];
+  pointSets.camera = [];
+  pointSets.pair = [];
+  points = pointSets[measureMode];
   anchors = [];
   $('known').value = '';
   loupe.hidden = true;
@@ -213,16 +244,20 @@ function reset(keepCamera = false) {
   render();
 }
 
-function estimates() {
-  const ready = points.length === (measureMode === 'pair' ? 2 : 1);
+function estimates(selected = points, mode = measureMode) {
+  const ready = selected.length === (mode === 'pair' ? 2 : 1);
   if (!ready) return {};
   const memo = new Map();
   function seriesSample(point) {
     if (!memo.has(point)) memo.set(point, seriesPoint(series.views, point));
     return memo.get(point);
   }
-  return { one: single && meterEstimate(point => depthPoint(single.views[0], point), points, reference),
-    multi: series && meterEstimate(seriesSample, points, reference) };
+  return { one: single && meterEstimate(point => depthPoint(single.views[0], point), selected, reference),
+    multi: series && meterEstimate(seriesSample, selected, reference) };
+}
+
+function sceneSize() {
+  return { width: stage.clientWidth, height: stage.clientHeight, imageWidth: frame.width, imageHeight: frame.height };
 }
 
 function paint() {
@@ -230,7 +265,11 @@ function paint() {
   const w = stage.clientWidth, h = stage.clientHeight;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const width = Math.max(1, Math.round(w * dpr)), height = Math.max(1, Math.round(h * dpr));
-  box = contain(w, h, frame.width, frame.height);
+  box = imageBox(sceneSize(), view);
+  view = { zoom: view.zoom, x: box.x - (w - box.width) / 2, y: box.y - (h - box.height) / 2 };
+  $('zoom-reset').textContent = times.format(view.zoom) + '×';
+  $('zoom-out').disabled = $('zoom-reset').disabled = view.zoom <= 1;
+  $('zoom-in').disabled = view.zoom >= MAX_ZOOM;
   if (photo.width !== width || photo.height !== height) {
     photo.width = marks.width = width;
     photo.height = marks.height = height;
@@ -279,7 +318,8 @@ function render() {
   $('enable-camera').disabled = starting || !supportsCamera;
   video.hidden = !stream || measuring;
   $('target').hidden = video.hidden;
-  $('photo-area').hidden = !measuring;
+  $('photo-area').hidden = $('zoom-tools').hidden = !measuring;
+  $('export').disabled = captures.length === 0;
   $('result').hidden = !measuring || scaling;
   $('scale-controls').hidden = !measuring || !scaling;
   $('shutter').disabled = starting || !stream || video.readyState < 2;
@@ -291,7 +331,7 @@ function render() {
   $('open-files').textContent = captureMode === 'series' ? 'Přidat snímek do série' : 'Vybrat snímek';
   if (!measuring) {
     $('shots').replaceChildren(...Array.from({ length: 3 }, (_, i) =>
-      captures[i] ? thumbnail(captures[i], 54, 44) : document.createElement('span')));
+      captures[i] ? thumbnail(captures[i].image, 54, 44) : document.createElement('span')));
   }
   for (const tab of document.querySelectorAll('[data-mode]')) {
     tab.setAttribute('aria-pressed', String([captureMode, measureMode].includes(tab.dataset.mode)));
@@ -318,11 +358,15 @@ function render() {
   }
 }
 
-function pointAt(event, clamp = false) {
-  if (!box) return null;
+function localPoint(event) {
   const rect = marks.getBoundingClientRect();
-  const x = (event.clientX - rect.left - box.x) / box.width;
-  const y = (event.clientY - rect.top - box.y) / box.height;
+  return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+}
+
+function pointAt(position, clamp = false) {
+  if (!box) return null;
+  const x = (position.x - box.x) / box.width;
+  const y = (position.y - box.y) / box.height;
   if (!clamp && (x < 0 || y < 0 || x >= 1 || y >= 1)) return null;
   return { x: limit(x, 0, .99999), y: limit(y, 0, .99999) };
 }
@@ -343,39 +387,98 @@ function showLoupe(point) {
   ctx.stroke();
 }
 
-marks.onpointerdown = event => {
-  if (drag || !event.isPrimary || event.button !== 0) return;
-  const point = pointAt(event);
-  if (!point) return;
-  const active = scaling ? anchors : points;
+const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const separation = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const activePoints = () => scaling ? anchors : points;
+
+function startPinch() {
+  const [a, b] = pointers.values();
+  gesture = { kind: 'pinch', origin: midpoint(a, b), distance: Math.max(1, separation(a, b)), zoom: view.zoom, box };
+}
+
+function addPoint(point) {
+  const active = activePoints();
   const max = scaling || measureMode === 'pair' ? 2 : 1;
-  let index = active.findIndex(item =>
-    Math.hypot((item.x - point.x) * box.width, (item.y - point.y) * box.height) <= 23);
-  if (index < 0) {
-    if (active.length >= max) active.length = 0;
-    index = active.length;
-    active.push(point);
-  }
-  drag = { id: event.pointerId, index };
+  if (active.length >= max) active.length = 0;
+  active.push(point);
+}
+
+marks.onpointerdown = event => {
+  if (!frame || event.button !== 0 || pointers.size >= 2) return;
+  const position = localPoint(event);
+  pointers.set(event.pointerId, position);
   marks.setPointerCapture(event.pointerId);
-  showLoupe(active[index]);
-  paint();
+  if (pointers.size === 2) {
+    if (gesture?.kind === 'drag') activePoints()[gesture.index] = gesture.original;
+    loupe.hidden = true;
+    startPinch();
+    paint();
+    return;
+  }
+  const index = activePoints().findIndex(point => separation(position,
+    { x: box.x + point.x * box.width, y: box.y + point.y * box.height }) <= 23);
+  gesture = { kind: 'tap', id: event.pointerId, origin: position, index, box, zoom: view.zoom };
 };
 
 marks.onpointermove = event => {
-  if (drag?.id !== event.pointerId) return;
-  const point = pointAt(event, true);
-  (scaling ? anchors : points)[drag.index] = point;
-  showLoupe(point);
-  paint();
+  if (!pointers.has(event.pointerId)) return;
+  const position = localPoint(event);
+  pointers.set(event.pointerId, position);
+  if (gesture?.kind === 'pinch' && pointers.size === 2) {
+    const [a, b] = pointers.values();
+    view = zoomAt(sceneSize(), gesture.box, gesture.zoom * separation(a, b) / gesture.distance,
+      gesture.origin, midpoint(a, b));
+    paint();
+    return;
+  }
+  if (gesture?.id !== event.pointerId) return;
+  if (gesture.kind === 'tap' && separation(position, gesture.origin) > 5) {
+    gesture.kind = gesture.index >= 0 ? 'drag' : 'pan';
+    if (gesture.kind === 'drag') gesture.original = activePoints()[gesture.index];
+  }
+  if (gesture.kind === 'drag') {
+    const point = pointAt(position, true);
+    activePoints()[gesture.index] = point;
+    showLoupe(point);
+    paint();
+  } else if (gesture.kind === 'pan') {
+    view = zoomAt(sceneSize(), gesture.box, gesture.zoom, gesture.origin, position);
+    paint();
+  }
 };
-const finishDrag = event => {
-  if (drag?.id !== event.pointerId) return;
-  drag = undefined;
+
+function endPointer(event, commit) {
+  if (!pointers.delete(event.pointerId)) return;
+  if (gesture?.id === event.pointerId) {
+    const position = localPoint(event);
+    if (gesture.kind === 'tap' && separation(position, gesture.origin) < 6 && commit) {
+      const point = pointAt(position);
+      if (point && gesture.index < 0) addPoint(point);
+    }
+    if (gesture.kind === 'drag') {
+      activePoints()[gesture.index] = commit ? pointAt(position, true) : gesture.original;
+    }
+  }
+  gesture = pointers.size ? { kind: 'after-pinch' } : undefined;
   loupe.hidden = true;
   render();
-};
-marks.onpointerup = marks.onpointercancel = marks.onlostpointercapture = finishDrag;
+}
+marks.onpointerup = event => endPointer(event, true);
+marks.onpointercancel = marks.onlostpointercapture = event => endPointer(event, false);
+
+function setZoom(next, center = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 }) {
+  if (!frame) return;
+  view = next <= 1 ? initialView() : zoomAt(sceneSize(), box, next, center);
+  paint();
+}
+$('zoom-in').onclick = () => setZoom(view.zoom * 1.5);
+$('zoom-out').onclick = () => setZoom(view.zoom / 1.5);
+$('zoom-reset').onclick = () => setZoom(1);
+marks.addEventListener('wheel', event => {
+  if (!event.ctrlKey || !frame) return;
+  event.preventDefault();
+  setZoom(view.zoom * Math.exp(-event.deltaY * .006), localPoint(event));
+}, { passive: false });
 
 marks.onkeydown = event => {
   const active = scaling ? anchors : points;
@@ -415,8 +518,60 @@ $('help').onclick = () => details('Jak měřit', [
   ['Bod–bod', 'Označte dva body. Výsledkem je jejich přímá vzdálenost v prostoru.'],
   ['Série', 'Pořiďte tři překrývající se záběry při bočním posunu telefonu. Cíl musí být ve všech.'],
   ['Měřítko', 'Pro metry je potřeba známá délka v obraze. Výsledky jsou přibližné.'],
+  ['Přiblížení', 'Roztáhněte dva prsty nad snímkem. Tažením mimo body posunete výřez.'],
+  ['Export', 'Ikona stažení zabalí snímky, výsledky i prompt do ZIP.'],
   ['Soukromí', 'Fotky zůstávají v telefonu. První výpočet stáhne asi 51 MB modelu a knihovny.']
 ]);
+$('export').onclick = () => {
+  $('export-status').textContent = '';
+  exportDialog.showModal();
+};
+$('close-export').onclick = () => exportDialog.close();
+$('export-form').onsubmit = async event => {
+  event.preventDefault();
+  const button = $('save-export');
+  if (button.disabled || !captures.length) return;
+  const sessionFrames = captures;
+  const exportedAt = new Date();
+  const focusPoints = values => values.map(point => ({ ...point }));
+  const measurements = Object.fromEntries(Object.entries(pointSets).map(([mode, values]) => {
+    const { one, multi } = estimates(values, mode);
+    return [mode, { points: focusPoints(values), single: one ?? null, series: multi ?? null }];
+  }));
+  const metadata = {
+    exportedAt: exportedAt.toISOString(),
+    note: $('export-notes').value.trim(),
+    settings: { captureMode, measurementMode: measureMode, zoom: view.zoom, panCssPixels: { x: view.x, y: view.y },
+      viewportCssPixels: { width: stage.clientWidth, height: stage.clientHeight }, pixelRatio: window.devicePixelRatio || 1 },
+    coordinateSystem: 'Normalized x,y on the full first frame, origin top left',
+    measurements,
+    reference: reference ? { meters: reference.meters, points: focusPoints(reference.points) } : null,
+    scaleDraft: scaling ? { inputCentimeters: $('known').value, points: focusPoints(anchors) } : null,
+    status: { analyzing: busy, failed, lastError: lastIssue, message: $('status').textContent,
+      displayedDistance: frame ? $('distance').textContent : null, displayedMethod: frame ? $('method').textContent : null,
+      quality: frame ? $('quality').textContent : null },
+    events: events.slice()
+  };
+  button.disabled = true;
+  $('export-status').textContent = 'Připravuji ZIP…';
+  try {
+    const files = await exportEntries(sessionFrames.slice(), metadata, single, series);
+    if (sessionFrames !== captures || main.hidden) return;
+    const zip = window.fflate.zipSync(files, { level: 0 });
+    const url = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
+    const anchor = document.createElement('a');
+    anchor.download = 'vizualni-metr-' + exportedAt.toISOString().replaceAll(':', '-').replace(/\.\d+Z$/, 'Z') + '.zip';
+    anchor.href = url;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    $('export-status').textContent = 'ZIP je připravený ke stažení.';
+  } catch (error) {
+    console.warn('Vizuální metr – export:', error);
+    $('export-status').textContent = 'Export se nepodařil. Zkuste ho spustit znovu.';
+  } finally {
+    button.disabled = false;
+  }
+};
 $('compare').onclick = () => {
   const { one, multi } = estimates();
   const measure = item => item?.meters != null ? formatted(item.meters) : item ? 'Chybí měřítko' : 'Bez výsledku';
@@ -440,8 +595,9 @@ for (const tab of document.querySelectorAll('[data-mode]')) tab.onclick = () => 
     captureMode = mode;
     reset(true);
   } else {
+    if (!pointSets[mode].length && points.length) pointSets[mode].push({ ...points[0] });
     measureMode = mode;
-    points = points.slice(0, 1);
+    points = pointSets[mode];
     render();
   }
 };
@@ -450,7 +606,7 @@ $('enable-camera').onclick = startCamera;
 video.onloadeddata = render;
 $('shutter').onclick = () => {
   if (stream && video.readyState >= 2 && video.videoWidth && video.videoHeight && !frame) {
-    acceptFrame(frameFrom(video, video.videoWidth, video.videoHeight));
+    acceptFrame(frameFrom(video, video.videoWidth, video.videoHeight), 'camera');
   }
 };
 $('open-files').onclick = () => $('files').click();
@@ -464,7 +620,7 @@ $('files').onchange = async () => {
   try {
     image.src = url;
     await image.decode();
-    if (captures === expected && !frame && !main.hidden) acceptFrame(frameFrom(image, image.naturalWidth, image.naturalHeight));
+    if (captures === expected && !frame && !main.hidden) acceptFrame(frameFrom(image, image.naturalWidth, image.naturalHeight), 'file');
   } catch {
     status('Snímek se nepodařilo otevřít.');
   } finally {
@@ -496,6 +652,7 @@ $('scale-form').onsubmit = event => {
   }
   reference = { points: anchors, meters: value / 100 };
   scaling = false;
+  log('scale', value + ' cm');
   if (!busy) status();
   render();
 };
@@ -510,8 +667,7 @@ document.addEventListener('visibilitychange', () => {
 const lifecycle = {
   start() { main.hidden = false; render(); },
   pause() { stopCamera(); render(); },
-  stop() { reset(); cancelAnalysis(); if (dialog.open) dialog.close(); main.hidden = true; },
-  dialogs: { close() { if (dialog.open) dialog.close(); } }
+  stop() { reset(); cancelAnalysis(); if (dialog.open) dialog.close(); if (exportDialog.open) exportDialog.close(); main.hidden = true; },
 };
 if (host && window.parent !== window) host.register(lifecycle);
 else lifecycle.start();

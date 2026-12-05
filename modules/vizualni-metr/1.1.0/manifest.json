@@ -1,0 +1,75 @@
+{
+  "format": 1,
+  "id": "vizualni-metr",
+  "version": "1.1.0",
+  "apiVersion": 1,
+  "minCoreVersion": "2.1.2",
+  "maxCoreMajor": 2,
+  "dataSchema": 1,
+  "name": "Vizuální metr",
+  "description": "Odhad vzdálenosti od kamery a mezi dvěma body z fotky nebo série snímků.",
+  "icon": "📏",
+  "theme": "green",
+  "permissions": [
+    "Kamera (až po zapnutí)"
+  ],
+  "fullscreen": false,
+  "entry": "index.html",
+  "files": [
+    {
+      "path": "LICENSE-fflate.txt",
+      "size": 1069,
+      "sha256": "805f6cb28bb8b6d3a0badd83c93bccd9671fa01a3b4b92b7042b0743325ac243"
+    },
+    {
+      "path": "app.mjs",
+      "size": 26051,
+      "sha256": "15e1840019ef73b06dc57476d796ba18e36a647d05c4177247eee335cf9e0a84"
+    },
+    {
+      "path": "bridge.js",
+      "size": 1994,
+      "sha256": "274714f9194d58b1c8f24f5d0357981e316ba77242bf47ad9063fd8163aae433"
+    },
+    {
+      "path": "depth-config.mjs",
+      "size": 273,
+      "sha256": "8d55f5f53e69b7e807516b49bdf1c5c7f4b9b27bace24b3f096ebe3f10fc5be8"
+    },
+    {
+      "path": "depth-worker.mjs",
+      "size": 6132,
+      "sha256": "a26332395e9738a3c18b6fd8be4626ef9be0573263b93b37828f969a773dee1d"
+    },
+    {
+      "path": "export.mjs",
+      "size": 3561,
+      "sha256": "f0533864872b6c054efafec25c0dcc944d78ac00475938a812f352726130038f"
+    },
+    {
+      "path": "fflate.js",
+      "size": 32665,
+      "sha256": "c3b34f2e9f5e74d4d7d64e01cac7a0c01954c6c406414d42185c7b53d6875ddf"
+    },
+    {
+      "path": "geometry.mjs",
+      "size": 6704,
+      "sha256": "56336cafd0f112f25f3e4213e48b905f7190147792b3a06f10b154c98ccfac92"
+    },
+    {
+      "path": "index.html",
+      "size": 6064,
+      "sha256": "2ab3fd2c6331f219ca70375e3ff5595e41b88595e3850e6c337705b45674ee20"
+    },
+    {
+      "path": "style.css",
+      "size": 5606,
+      "sha256": "6b0475e575a639472169e5ef3813673f0801f74c8950260c940b43f5547b8de3"
+    },
+    {
+      "path": "viewport.mjs",
+      "size": 1180,
+      "sha256": "6e99a2d8523ce8a2a0edcaadfb1593e51410faf9cb99e12d5ba1353c315b3a32"
+    }
+  ]
+}
