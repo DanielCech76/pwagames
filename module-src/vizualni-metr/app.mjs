@@ -552,11 +552,11 @@ function render() {
     if (applied) $('range-comparison').textContent = 'Automatický odhad ' +
       (automatic?.meters != null ? formatted(automatic.meters) : 'bez měřítka');
     else if (rangeReferences.length && rangeEnabled && !rangeCalibrations().one?.factor && !rangeCalibrations().multi?.factor) {
-      $('range-comparison').textContent = 'Ruční vzdálenosti neposkytují shodnou kalibraci. Zkontrolujte body.';
+      $('range-comparison').textContent = 'Ruční kalibraci nelze použít. U bodů chybí platný odhad hloubky.';
     }
     $('distance').textContent = best?.meters != null ? formatted(best.meters) : '—';
     $('method').textContent = best?.meters != null ?
-      (useSeries ? 'Série' : 'Jeden snímek') + (applied ? ' · kalibrace vzdáleností' : ' · známý rozměr') :
+      (useSeries ? 'Série' : 'Jeden snímek') + (applied ? ' · přibližná ruční kalibrace' : ' · známý rozměr') :
       best?.scaleIssue === 'disagreement' ? 'Kalibrační úseky se neshodují.' :
       best?.scaleIssue ? 'Zkontrolujte měřítko. Kalibrační body jsou nespolehlivé.' :
       best ? 'Pro odhad v metrech nastavte měřítko.' :
@@ -564,6 +564,12 @@ function render() {
       measureMode === 'pair' && points.length < 2 ? 'Označte druhý bod.' :
       failed && !single ? 'Vzdálenost nelze určit.' : 'Čekám na hloubku vybraného místa.';
     const notes = [];
+    if (applied && best.rangeUncertain) {
+      const fit = useSeries ? rangeCalibrations().multi : rangeCalibrations().one;
+      notes.push(fit.segments.filter(item => item.accepted).length === 1 ?
+        'Vyšší nejistota: kalibrace vychází z jediného bodu.' :
+        'Vyšší nejistota: největší odchylka kalibračního bodu ' + times.format(fit.largestDeviation * 100) + ' %.');
+    }
     if (series && !calibration.multi?.factor && !(rangeEnabled && rangeCalibrations().multi?.factor)) notes.push('Pro výsledek série uložte shodné konce úseků v dalších záběrech.');
     else if (series && !useSeries && points.length) notes.push('Měřicí body série se neshodují. Zkuste lépe rozpoznatelný detail.');
     if (best?.edge) notes.push('Bod leží u hloubkové hrany. Zkuste klepnout těsně uvnitř povrchu.');
@@ -1057,12 +1063,14 @@ function renderRangeEditor() {
     const after = item.calibratedMeters != null ? formatted(item.calibratedMeters) : 'bez výsledku';
     row.textContent = 'Bod ' + (item.index + 1) + ' · zadáno ' + times.format(item.meters * 100) +
       ' cm · automaticky ' + before + ' · po kalibraci ' + after +
-      (item.accepted ? ' · použit' : item.issue === 'depth' ? ' · chybí hloubka' : ' · neshoda');
+      (item.accepted ? ' · odchylka ' + (item.deviation > 0 ? '+' : '') + times.format(item.deviation * 100) + '%' +
+        (item.highDeviation ? ' · vyšší nejistota' : '') :
+        item.issue === 'depth' ? ' · chybí hloubka' : ' · neplatná vzdálenost');
     return row;
   }) ?? [];
-  if (fitted?.issue === 'disagreement') {
+  if (fitted?.factor && fitted.uncertain) {
     const row = document.createElement('p');
-    row.textContent = 'Body se neshodují na společném měřítku. Automatický odhad zůstává k dispozici.';
+    row.textContent = 'Ruční kalibrace má vyšší nejistotu. Odchylky jsou uvedené u jednotlivých bodů.';
     rows.unshift(row);
   }
   list.replaceChildren(...rows);

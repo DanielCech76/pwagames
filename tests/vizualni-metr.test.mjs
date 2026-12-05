@@ -249,12 +249,31 @@ test('range anchors correct the shared scale independently of the automatic esti
   close(estimateWithRanges({ relative: raw[0], meters: null }, first).meters, 1.8);
 });
 
-test('inconsistent or unavailable depth cannot silently replace the automatic scale', () => {
+test('conflicting manual data still provides an approximate result and warns about residuals', () => {
   const anchors = [{ point: { x: .2, y: .5 }, meters: 1 }, { point: { x: .6, y: .5 }, meters: 3 }];
   const conflict = calibrateRanges(() => ({ xyz: [0, 0, 1] }), anchors, 2);
-  assert.equal(conflict.issue, 'disagreement');
-  assert.equal(estimateWithRanges({ relative: 1, meters: 2 }, conflict), null);
+  assert.equal(conflict.issue, null);
+  assert.equal(conflict.uncertain, true);
+  assert.ok(conflict.largestDeviation > .7);
+  close(estimateWithRanges({ relative: 1, meters: 2 }, conflict).meters, Math.sqrt(3));
+  assert.equal(estimateWithRanges({ relative: 1, meters: 2 }, conflict).rangeUncertain, true);
   const missing = calibrateRanges(() => null, anchors, 2);
   assert.equal(missing.issue, 'unavailable');
   assert.equal(missing.segments[0].issue, 'depth');
+});
+
+
+test('manual kitchen anchors at the former rejection boundary remain the preferred estimate', () => {
+  const anchors = [{ point: { x: .4185 }, meters: .9 }, { point: { x: .3501 }, meters: 1.8 }];
+  const raw = [.6092964340726801, 1.4646199664827804];
+  const result = calibrateRanges(point => ({ xyz: [0, 0, raw[anchors.findIndex(a => a.point === point)]] }),
+    anchors, 2.6671585039691346);
+  assert.ok(result.segments.every(item => item.accepted));
+  assert.equal(result.uncertain, false);
+  close(result.segments[0].calibratedMeters, .821);
+  close(result.segments[1].calibratedMeters, 1.973);
+  close(estimateWithRanges({ relative: 1.4440811538121823 }, result).meters, 1.946);
+  const outlier = calibrateRanges(() => ({ xyz: [0, 0, 1] }), [.9, 1, 1.05, 50, 1.02].map(meters => ({ meters })));
+  close(outlier.factor, 1.02);
+  assert.equal(outlier.segments[3].highDeviation, true);
 });
