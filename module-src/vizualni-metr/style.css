@@ -82,3 +82,22 @@ dialog dd { margin: 0; }
 @media (orientation: landscape) and (max-height: 550px) {
   #scene { height: 56dvh; }
 }
+
+#zoom-tools { display: flex; gap: .25rem; position: absolute; z-index: 1; bottom: .45rem; right: .45rem; }
+#zoom-tools button { min-width: 44px; padding: 0 .45rem; background: #10251fee; }
+#zoom-reset { min-width: 50px; font-variant-numeric: tabular-nums; }
+#loupe { z-index: 2; }
+#export-form { display: block; }
+#export-notes {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  padding: .5rem;
+  margin-top: .35rem;
+  background: #0c1912;
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+#export-form label { display: block; }

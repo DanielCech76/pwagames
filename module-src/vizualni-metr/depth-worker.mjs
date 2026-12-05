@@ -1,5 +1,6 @@
-const CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
-const MODEL = 'https://huggingface.co/en970/depth-anything-v3-small-onnx/resolve/4cf0e2d05358b223ce873d1a696b3fb707c83c5d/onnx/model_quantized.onnx';
+import { MODEL, RUNTIME_VERSION } from './depth-config.mjs';
+
+const CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@' + RUNTIME_VERSION + '/dist/';
 const CACHE = 'vizualni-metr-da3-v1';
 const ASSETS = [CDN + 'ort.webgpu.bundle.min.mjs', CDN + 'ort-wasm-simd-threaded.jsep.mjs',
   CDN + 'ort-wasm-simd-threaded.jsep.wasm', MODEL];
