@@ -1,3 +1,4 @@
+import { calibrateRanges, estimateWithRanges } from '../module-src/vizualni-metr/range-calibration.mjs';
 import { snapEdge } from '../module-src/vizualni-metr/edge-snap.mjs';
 import { edgeReferenceQuality, preferredSurfaceSide } from '../module-src/vizualni-metr/edge-depth.mjs';
 import { calibrateSegments, combineScales } from '../module-src/vizualni-metr/calibration.mjs';
@@ -229,4 +230,31 @@ test('one-sided depth estimates keep edge positions and allow different endpoint
   const a = { meters: .60, points, matches: [[], []], surfaceSide: 1 };
   close(calibrateSegments([image], [a]).factor, .6 / q.length);
   assert.equal(calibrateSegments([image], [{ ...a, surfaceSide: undefined }]).factor, null);
+});
+
+test('range anchors correct the shared scale independently of the automatic estimate', () => {
+  const anchors = [{ point: { x: .3, y: .34 }, meters: 1.8 }, { point: { x: .25, y: .87 }, meters: .9 }];
+  const raw = [1.0480275664, .5773356673];
+  const result = calibrateRanges(point => ({ xyz: [0, 0, raw[anchors.findIndex(a => a.point === point)]] }),
+    anchors, 3.329191584);
+  close(result.segments[0].automaticMeters, 3.49);
+  close(result.segments[1].automaticMeters, 1.92);
+  close(result.segments[0].calibratedMeters, 1.72);
+  close(result.segments[1].calibratedMeters, .95);
+  const automatic = { relative: raw[0], meters: 3.49, scaleIssue: null };
+  close(estimateWithRanges(automatic, result).meters, 1.72);
+  assert.equal(automatic.meters, 3.49);
+  const first = calibrateRanges(() => ({ xyz: [0, 0, raw[0]] }), anchors.slice(0, 1));
+  assert.equal(first.segments[0].automaticMeters, null);
+  close(estimateWithRanges({ relative: raw[0], meters: null }, first).meters, 1.8);
+});
+
+test('inconsistent or unavailable depth cannot silently replace the automatic scale', () => {
+  const anchors = [{ point: { x: .2, y: .5 }, meters: 1 }, { point: { x: .6, y: .5 }, meters: 3 }];
+  const conflict = calibrateRanges(() => ({ xyz: [0, 0, 1] }), anchors, 2);
+  assert.equal(conflict.issue, 'disagreement');
+  assert.equal(estimateWithRanges({ relative: 1, meters: 2 }, conflict), null);
+  const missing = calibrateRanges(() => null, anchors, 2);
+  assert.equal(missing.issue, 'unavailable');
+  assert.equal(missing.segments[0].issue, 'depth');
 });
