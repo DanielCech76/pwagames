@@ -1,0 +1,14 @@
+{
+  "id": "vizualni-metr",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "minCoreVersion": "2.1.2",
+  "maxCoreMajor": 2,
+  "dataSchema": 1,
+  "name": "Vizuální metr",
+  "description": "Odhad vzdálenosti od kamery a mezi dvěma body z fotky nebo série snímků.",
+  "icon": "📏",
+  "theme": "green",
+  "permissions": ["Kamera (až po zapnutí)"],
+  "fullscreen": false
+}

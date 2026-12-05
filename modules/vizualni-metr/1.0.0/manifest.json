@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "id": "vizualni-metr",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "minCoreVersion": "2.1.2",
+  "maxCoreMajor": 2,
+  "dataSchema": 1,
+  "name": "Vizuální metr",
+  "description": "Odhad vzdálenosti od kamery a mezi dvěma body z fotky nebo série snímků.",
+  "icon": "📏",
+  "theme": "green",
+  "permissions": [
+    "Kamera (až po zapnutí)"
+  ],
+  "fullscreen": false,
+  "entry": "index.html",
+  "files": [
+    {
+      "path": "app.mjs",
+      "size": 18928,
+      "sha256": "e8da53eb84922872f9aab6bf682278c5da983fd1348873938257f1e3f080a064"
+    },
+    {
+      "path": "bridge.js",
+      "size": 1994,
+      "sha256": "274714f9194d58b1c8f24f5d0357981e316ba77242bf47ad9063fd8163aae433"
+    },
+    {
+      "path": "depth-worker.mjs",
+      "size": 6203,
+      "sha256": "4a5a15bf8d623cdd5b2d868903418766d2d96348445797460b69da726de136b7"
+    },
+    {
+      "path": "geometry.mjs",
+      "size": 6704,
+      "sha256": "56336cafd0f112f25f3e4213e48b905f7190147792b3a06f10b154c98ccfac92"
+    },
+    {
+      "path": "index.html",
+      "size": 4678,
+      "sha256": "a5778a581eca8e4001fae627b7b7727c041e18ba66681fd0d7e4209360086f27"
+    },
+    {
+      "path": "style.css",
+      "size": 5026,
+      "sha256": "e72467165ec4e3aa44315a2a4ccad4b5f4a54a40a3c0a550804f5c9b93e7a458"
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b2018">
+  <title>Vizuální metr</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./bridge.js"></script>
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-series" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
+  <symbol id="i-points" viewBox="0 0 24 24"><circle cx="5" cy="17" r="3"/><circle cx="19" cy="7" r="3"/><path d="m8 15 8-6"/></symbol>
+  <symbol id="i-ruler" viewBox="0 0 24 24"><path d="m2 16 14-14 6 6L8 22zM6 12l3 3m1-7 3 3m1-7 3 3"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.5 2.6c-1.2.7-1.5 1.4-1.5 2.4m0 3h.01"/></symbol>
+</svg>
+<main id="meter" hidden>
+  <header>
+    <button id="back" class="icon" aria-label="Zpět do kolekce" title="Zpět do kolekce"><svg><use href="#i-back"/></svg></button>
+    <h1>Vizuální metr</h1>
+    <button id="help" class="icon" aria-label="Nápověda" title="Nápověda"><svg><use href="#i-help"/></svg></button>
+  </header>
+  <div id="capture-tabs" class="switch" aria-label="Způsob fotografování">
+    <button data-mode="single" aria-pressed="true"><svg><use href="#i-camera"/></svg>Jeden snímek</button>
+    <button data-mode="series" aria-pressed="false"><svg><use href="#i-series"/></svg>Série</button>
+  </div>
+  <div id="measure-tabs" class="switch" aria-label="Typ měření" hidden>
+    <button data-mode="camera" aria-pressed="true"><svg><use href="#i-camera"/></svg>Od kamery</button>
+    <button data-mode="pair" aria-pressed="false"><svg><use href="#i-points"/></svg>Bod–bod</button>
+  </div>
+  <section id="scene" aria-label="Obraz kamery">
+    <video id="video" playsinline muted hidden></video>
+    <div id="target" aria-hidden="true" hidden></div>
+    <p id="frame-count" hidden></p>
+    <div id="photo-area" hidden>
+      <canvas id="photo" aria-label="Pořízený snímek"></canvas>
+      <canvas id="marks" aria-label="Plocha pro výběr bodů" tabindex="0"></canvas>
+    </div>
+    <canvas id="loupe" width="100" height="100" aria-hidden="true" hidden></canvas>
+    <div id="welcome">
+      <svg><use href="#i-camera"/></svg>
+      <p>Vyfoťte scénu a označte místo, které chcete změřit.</p>
+      <button id="enable-camera" class="primary">Zapnout kameru</button>
+      <button id="open-files">Vybrat snímek</button>
+      <input id="files" type="file" accept="image/*" hidden>
+    </div>
+  </section>
+  <section id="capture-controls" class="sheet">
+    <p id="capture-instruction">Zamiřte a vyfoťte scénu</p>
+    <div class="shoot-row">
+      <button id="shutter" aria-label="Vyfotit" title="Vyfotit" disabled></button>
+      <div id="shots" aria-label="Snímky v sérii" hidden></div>
+    </div>
+  </section>
+  <section id="result" class="sheet" hidden>
+    <h2 id="result-title">Od kamery</h2>
+    <output id="distance" aria-live="polite">—</output>
+    <p id="method"></p>
+    <p id="quality"></p>
+    <div class="actions">
+      <button id="retake" class="primary"><svg><use href="#i-camera"/></svg><span>Nový snímek</span></button>
+      <button id="scale"><svg><use href="#i-ruler"/></svg>Měřítko</button>
+      <button id="compare" hidden>Porovnat</button>
+    </div>
+  </section>
+  <section id="scale-controls" class="sheet" hidden>
+    <h2>Měřítko</h2>
+    <p>Označte dva konce známé délky co nejblíž měřeným bodům.</p>
+    <form id="scale-form">
+      <label for="known">Známá délka v cm</label>
+      <input id="known" inputmode="decimal" autocomplete="off" placeholder="40" required>
+      <div class="actions">
+        <button id="cancel-scale" type="button">Zpět</button>
+        <button id="apply-scale" class="primary" type="submit" disabled>Použít rozměr</button>
+      </div>
+    </form>
+  </section>
+  <footer>
+    <p id="status" role="status"></p>
+    <progress id="progress" aria-label="Analýza snímku" hidden></progress>
+    <button id="retry" hidden>Zkusit znovu</button>
+  </footer>
+</main>
+<dialog id="info">
+  <h2 id="dialog-title"></h2>
+  <div id="dialog-content"></div>
+  <form method="dialog"><button class="primary">Zavřít</button></form>
+</dialog>
+</body>
+</html>
