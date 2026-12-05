@@ -1,4 +1,4 @@
-import { depthPoint, meterEstimate, seriesPoint } from './geometry.mjs';
+import { depthPoint, meterEstimate, referenceQuality, repeatsReference, seriesPoint } from './geometry.mjs';
 import { imageBox, initialView, MAX_ZOOM, zoomAt } from './viewport.mjs';
 import { exportEntries } from './export.mjs';
 import { INPUT_LONG_EDGE } from './depth-config.mjs';
@@ -30,6 +30,7 @@ let frame;
 let captureMode = 'single';
 let measureMode = 'camera';
 const pointSets = { camera: [], pair: [] };
+const validation = { camera: null, pair: null };
 let points = pointSets.camera;
 let anchors = [];
 let reference;
@@ -200,8 +201,12 @@ function infer() {
         render();
       } else if (data.type === 'error') {
         console.warn('Vizuální metr:', data.message);
-        fail(single ? 'Sérii se nepodařilo zpracovat. K dispozici je odhad z prvního snímku.' :
-          'Model se nepodařilo načíst nebo spustit. Při prvním použití je potřeba připojení.', data.message);
+        const message = data.code === 'camera-geometry' ? data.message +
+          (single ? ' Pro sérii nelze určit vzdálenost. K dispozici je první snímek.' :
+            ' Vzdálenost nelze určit. Zkuste nový snímek.') :
+          single ? 'Sérii se nepodařilo zpracovat. K dispozici je odhad z prvního snímku.' :
+            'Model se nepodařilo načíst nebo spustit. Při prvním použití je potřeba připojení.';
+        fail(message, data.message);
       }
     };
     const ratio = INPUT_LONG_EDGE / Math.max(frame.width, frame.height);
@@ -236,6 +241,7 @@ function reset(keepCamera = false) {
   scaling = failed = false;
   pointSets.camera = [];
   pointSets.pair = [];
+  validation.camera = validation.pair = null;
   points = pointSets[measureMode];
   anchors = [];
   $('known').value = '';
@@ -254,6 +260,19 @@ function estimates(selected = points, mode = measureMode) {
   }
   return { one: single && meterEstimate(point => depthPoint(single.views[0], point), selected, reference),
     multi: series && meterEstimate(seriesSample, selected, reference) };
+}
+
+function draftQuality() {
+  return single && anchors.length === 2 ?
+    referenceQuality(point => depthPoint(single.views[0], point), anchors) : null;
+}
+
+function scaleWarning(quality) {
+  if (!quality?.issue) return '';
+  const point = quality.pointIndex === 0 ? 'A' : 'B';
+  if (quality.issue === 'edge') return 'Bod ' + point + ' má v okolí proměnlivou hloubku. Posuňte ho na známý povrch nebo zvolte jiný úsek.';
+  if (quality.issue === 'missing') return 'Pro bod ' + point + ' chybí hloubka. Zvolte jiný kalibrační bod.';
+  return 'Zvolte dva odlišné kalibrační body.';
 }
 
 function sceneSize() {
@@ -337,7 +356,10 @@ function render() {
     tab.setAttribute('aria-pressed', String([captureMode, measureMode].includes(tab.dataset.mode)));
   }
   $('retake').querySelector('span').textContent = captureMode === 'series' ? 'Nová série' : 'Nový snímek';
-  $('apply-scale').disabled = anchors.length !== 2;
+  const draft = scaling ? draftQuality() : null;
+  $('apply-scale').disabled = !single || anchors.length !== 2 || Boolean(draft?.issue);
+  $('scale-quality').textContent = scaleWarning(draft) ||
+    (scaling && !single ? 'Měřítko lze potvrdit po ověření hloubky snímku.' : '');
   $('result-title').textContent = measureMode === 'camera' ? 'Od kamery' : 'Bod A – bod B';
   if (measuring) {
     const { one, multi } = estimates();
@@ -346,14 +368,17 @@ function render() {
     $('distance').textContent = best?.meters != null ? formatted(best.meters) : '—';
     $('method').textContent = best?.meters != null ?
       (useSeries ? 'Série · známý rozměr' : 'Jeden snímek · známý rozměr') :
+      best?.scaleIssue ? 'Zkontrolujte měřítko. Kalibrační body jsou nespolehlivé.' :
       best ? 'Pro odhad v metrech nastavte měřítko.' :
       points.length === 0 ? 'Klepněte na místo v obraze.' :
-      measureMode === 'pair' && points.length < 2 ? 'Označte druhý bod.' : 'Čekám na hloubku vybraného místa.';
+      measureMode === 'pair' && points.length < 2 ? 'Označte druhý bod.' :
+      failed && !single ? 'Vzdálenost nelze určit.' : 'Čekám na hloubku vybraného místa.';
     const notes = [];
     if (series && one && !useSeries) notes.push('Body série se neshodují. Zkuste lépe rozpoznatelný detail nebo větší boční posun.');
     if (best?.edge) notes.push('Bod leží u hloubkové hrany. Zkuste klepnout těsně uvnitř povrchu.');
     $('quality').textContent = notes.join(' ');
     $('compare').hidden = !single;
+    $('compare').disabled = busy;
     paint();
   }
 }
@@ -501,7 +526,8 @@ marks.onkeydown = event => {
   render();
 };
 
-function details(title, entries) {
+function details(title, entries, compare = false) {
+  $('validation').hidden = !compare;
   $('dialog-title').textContent = title;
   const list = document.createElement('dl');
   for (const [name, value] of entries) {
@@ -536,7 +562,10 @@ $('export-form').onsubmit = async event => {
   const focusPoints = values => values.map(point => ({ ...point }));
   const measurements = Object.fromEntries(Object.entries(pointSets).map(([mode, values]) => {
     const { one, multi } = estimates(values, mode);
-    return [mode, { points: focusPoints(values), single: one ?? null, series: multi ?? null }];
+    return [mode, { points: focusPoints(values), single: one ?? null, series: multi ?? null,
+      verifiedMeters: validation[mode]?.key === JSON.stringify(values) &&
+        !(mode === 'pair' && repeatsReference(values, reference, frame.width, frame.height)) ?
+        validation[mode].meters : null }];
   }));
   const metadata = {
     exportedAt: exportedAt.toISOString(),
@@ -574,7 +603,8 @@ $('export-form').onsubmit = async event => {
 };
 $('compare').onclick = () => {
   const { one, multi } = estimates();
-  const measure = item => item?.meters != null ? formatted(item.meters) : item ? 'Chybí měřítko' : 'Bez výsledku';
+  const measure = item => item?.meters != null ? formatted(item.meters) :
+    item?.scaleIssue ? 'Nespolehlivé měřítko' : item ? 'Chybí měřítko' : 'Bez výsledku';
   const lines = [
     ['Jeden snímek', measure(one)],
     ['Výpočet jednoho snímku', formatter(single.ms)],
@@ -585,7 +615,38 @@ $('compare').onclick = () => {
     lines.splice(1, 0, ['Série', measure(multi)]);
     if (series) lines.push(['Výpočet série', formatter(series.ms)], ['Výpočetní režim série', series.provider]);
   }
-  details('Porovnání a výkon', lines);
+  const input = $('validation-cm');
+  const summary = $('validation-result');
+  const mode = measureMode;
+  const key = JSON.stringify(points);
+  const ready = points.length === (mode === 'pair' ? 2 : 1);
+  const repeated = mode === 'pair' && repeatsReference(points, reference, frame.width, frame.height);
+  input.disabled = !ready || repeated;
+  input.value = !input.disabled && validation[mode]?.key === key ? validation[mode].input : '';
+  $('validation-hint').textContent = !ready ? 'Nejprve označte měřicí body.' : repeated ?
+    'Tato dvojice odpovídá kalibračnímu úseku. Pro kontrolu změřte jiný úsek.' :
+    'Zadejte hodnotu z pásma. Slouží ke kontrole odhadu a nemění měřítko.';
+  function updateValidation() {
+    const cm = Number(input.value.trim().replace(',', '.'));
+    if (input.disabled || !(cm > 0) || !Number.isFinite(cm)) {
+      if (!input.disabled) validation[mode] = null;
+      summary.textContent = '';
+      return;
+    }
+    const meters = cm / 100;
+    validation[mode] = { key, input: input.value, meters };
+    const differences = [];
+    for (const [label, estimate] of [['Jeden snímek', one], ['Série', multi]]) {
+      if (estimate?.meters == null) continue;
+      const deltaCm = (estimate.meters - meters) * 100;
+      differences.push(label + ' ' + (deltaCm > 0 ? '+' : '') + times.format(deltaCm) + ' cm');
+    }
+    summary.textContent = differences.length ? 'Odchylka od pásma (' + differences.join(', ') + ')' :
+      'Odchylku lze vypočítat po získání odhadu v metrech.';
+  }
+  input.oninput = updateValidation;
+  updateValidation();
+  details('Porovnání a výkon', lines, true);
 };
 
 for (const tab of document.querySelectorAll('[data-mode]')) tab.onclick = () => {
@@ -648,6 +709,10 @@ $('scale-form').onsubmit = event => {
       Math.hypot((anchors[0].x - anchors[1].x) * frame.width, (anchors[0].y - anchors[1].y) * frame.height)
         < Math.max(frame.width, frame.height) * .02) {
     status('Označte dva dostatečně vzdálené body a zadejte kladnou délku v centimetrech.');
+    return;
+  }
+  if (!single || draftQuality()?.issue) {
+    render();
     return;
   }
   reference = { points: anchors, meters: value / 100 };

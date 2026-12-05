@@ -1,6 +1,7 @@
+import { checkedInference, validIntrinsics } from '../module-src/vizualni-metr/camera-model.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contain, depthPoint, meterEstimate, seriesPoint, triangulate } from '../module-src/vizualni-metr/geometry.mjs';
+import { contain, depthPoint, meterEstimate, referenceQuality, repeatsReference, seriesPoint, triangulate } from '../module-src/vizualni-metr/geometry.mjs';
 import { imageBox, initialView, zoomAt } from '../module-src/vizualni-metr/viewport.mjs';
 import { exportEntries } from '../module-src/vizualni-metr/export.mjs';
 
@@ -80,4 +81,46 @@ test('export preserves capture order, metadata, prompt and little-endian depth b
   assert.equal(bytes.getFloat32(0, true), 1.25);
   assert.equal(bytes.getFloat32(4, true), 4.5);
   assert.match(decode.decode(files['PROMPT.md']), /stav\.json/);
+});
+
+test('rejects the invalid camera matrix from the regression report and checks CPU fallback', async () => {
+  const bad = { ...view(), width: 238, height: 322, intrinsics: [1, 0, 119, 0, 414.44, 161, 0, 0, 1] };
+  assert.equal(validIntrinsics(bad.intrinsics, bad.width, bad.height), false);
+  assert.equal(depthPoint(bad, center), null);
+  const good = { ...bad, intrinsics: [272.56, 0, 119, 0, 301.56, 161, 0, 0, 1] };
+  let runs = 0;
+  let retried = false;
+  const result = await checkedInference(() => {
+    runs++;
+    return [retried ? good : bad];
+  }, error => {
+    assert.equal(error.code, 'camera-geometry');
+    retried = true;
+  });
+  assert.equal(result[0], good);
+  assert.equal(runs, 2);
+  await assert.rejects(checkedInference(() => [bad], () => {}), { code: 'camera-geometry' });
+  assert.equal(triangulate(view(), center, bad, center), null);
+});
+
+test('flags broad depth changes around a scale anchor and withholds meters', () => {
+  const image = view();
+  const x = Math.floor(right.x * w), y = Math.floor(right.y * h);
+  for (let dy = -3; dy <= 3; dy++) {
+    for (let dx = 2; dx <= 3; dx++) image.depth[(y + dy) * w + x + dx] = 4.35;
+  }
+  const sample = point => depthPoint(image, point);
+  const points = [center, right];
+  const anchor = sample(right);
+  assert.equal(anchor.edge, false);
+  assert.equal(anchor.scaleRisk, true);
+  assert.deepEqual(referenceQuality(sample, points), { issue: 'edge', pointIndex: 1 });
+  assert.equal(meterEstimate(sample, [center], { points, meters: .5 }).meters, null);
+});
+
+test('independent check detects a near-duplicate of the calibration segment in both orders', () => {
+  const ref = { points: [center, right] };
+  const slightlyDifferent = { x: right.x + .003, y: right.y + .004 };
+  assert.equal(repeatsReference([slightlyDifferent, center], ref, w, h), true);
+  assert.equal(repeatsReference([right, { ...center, y: .2 }], ref, w, h), false);
 });
