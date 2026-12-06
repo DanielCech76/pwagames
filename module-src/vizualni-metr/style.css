@@ -315,3 +315,38 @@ body:has(#scale-controls:not([hidden])) #scale-controls { padding-top: .55rem; }
 #range-image-points button { pointer-events: auto; }
 #range-image-points .editing-pin { pointer-events: none; }
 .spectrum-stem { position: absolute; left: 1.14rem; width: 1px; background: #e7fff0; box-shadow: 0 0 2px #091a13; }
+
+
+.scan-heading { padding: .3rem .85rem; }
+#scan-video { display: block; width: 100%; height: clamp(12rem, 45dvh, 30rem); object-fit: contain; background: #070e0b; }
+.scan-capture-guide { text-align: center; }
+#scan-capture-progress { margin: .55rem auto 0; max-width: 24rem; }
+#scan-coverage, #scan-progress { width: 100%; accent-color: var(--lime); }
+.scan-status-row:has(#scan-status:empty):has(#scan-progress[hidden]) { display: none; }
+#scan-stage { height: clamp(14rem, 46dvh, 31rem); position: relative; overflow: hidden; background: #0c1e19; }
+#scan-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+#scan-canvas.scan-orbiting { cursor: grab; }
+#scan-canvas.scan-orbiting:active { cursor: grabbing; }
+#scan-view-label, #scan-spectrum span { color: #fff; text-shadow: 0 1px 3px #000; pointer-events: none; }
+#scan-view-label { position: absolute; right: .6rem; top: .55rem; border-radius: .4rem; padding: .25rem .4rem; background: #10251fc4; font-size: .75rem; }
+#scan-spectrum { position: absolute; inset: .6rem auto .6rem .65rem; display: flex; flex-direction: column; align-items: center; width: 1.65rem; gap: .25rem; pointer-events: none; font-size: .68rem; }
+#scan-spectrum i { flex: 1; width: .75rem; border: 2px solid #e8fff3; border-radius: .5rem; box-shadow: 0 0 0 1px #10251f;
+  background: linear-gradient(0deg,#0e2b86,#1471be,#2aa88d,#a2c73d,#ffcf35,#f65e20); }
+.scan-result-controls { display: grid; gap: .55rem; }
+.scan-result-controls .switch { margin: 0; }
+.scan-result-controls .switch button { flex: 1 1 0; white-space: nowrap; }
+.scan-row { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+#scan-comparison { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-block: 1px solid var(--line); }
+#scan-comparison div { padding: .45rem .3rem; display: grid; gap: .22rem; }
+#scan-comparison div + div { border-left: 1px solid var(--line); padding-left: .55rem; }
+#scan-comparison small, #scan-scale-status { color: var(--muted); }
+#scan-corrected, #scan-measurement { color: var(--lime); }
+#scan-comparison output, #scan-measurement { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+#scan-known { flex: 1; min-width: 4.5rem; height: 44px; margin: .25rem 0; border: 1px solid var(--line); border-radius: .5rem; padding: .55rem; background: #10251f; color: inherit; }
+#scan-hint { color: #f6d5aa; font-size: .86rem; }
+#scan-orbit button { min-width: 44px; padding: .3rem; }
+#scan-orbit span { color: var(--muted); font-size: .83rem; }
+
+#scan-spectrum i { position: relative; }
+#scan-spectrum-mark { position: absolute; left: -.23rem; right: -.23rem; height: 2px; background: #fff; box-shadow: 0 0 0 1px #10251f; transform: translateY(-50%); }
+#scan-result > .switch { margin-top: .55rem; }

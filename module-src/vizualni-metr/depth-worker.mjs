@@ -1,5 +1,6 @@
 import { MODEL, RUNTIME_VERSION } from './depth-config.mjs';
 import { checkedInference } from './camera-model.mjs';
+import { reconstructScan } from './scan-geometry.mjs';
 
 const CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@' + RUNTIME_VERSION + '/dist/';
 const CACHE = 'vizualni-metr-da3-v1';
@@ -141,14 +142,26 @@ function report(type, { views, ms, backend: provider }, preparation) {
   self.postMessage({ type, views, ms, provider, preparation }, buffers);
 }
 
-self.onmessage = async ({ data: { frames } }) => {
+self.onmessage = async ({ data: { frames, scan } }) => {
   try {
     const start = performance.now();
     if (!session) await openSession();
     const preparation = performance.now() - start;
     progress('Počítám hloubku prvního snímku…');
     report('single', await analyze(frames.slice(0, 1)), preparation);
-    if (frames.length === 3) {
+    if (scan) {
+      progress('Počítám polohy kamery z klíčových záběrů…');
+      const geometry = await analyze(frames);
+      progress('Ověřuji hloubku triangulací…', 0);
+      let reported = -1;
+      const model = reconstructScan(geometry.views, fraction => {
+        const portion = Math.floor(fraction*10);
+        if (portion === reported) return;
+        reported = portion;
+        progress('Ověřuji hloubku triangulací…', portion/10);
+      });
+      self.postMessage({ type: 'scan', model });
+    } else if (frames.length === 3) {
       progress('Porovnávám tři záběry…');
       report('series', await analyze(frames));
     }

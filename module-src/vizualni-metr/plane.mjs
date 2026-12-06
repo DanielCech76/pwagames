@@ -191,6 +191,11 @@ export function planeArea(plane, points) {
   if (!plane || points.length < 3) return null;
   const polygon = points.map(point => projectOnPlane(plane, point));
   if (polygon.some(point => !point)) return { issue: 'projection' };
+  return polygonArea(polygon);
+}
+
+export function polygonArea(polygon) {
+  if (polygon.length < 3) return null;
   const edges = polygon.map((point, i) => [point, polygon[(i + 1) % polygon.length]]);
   const lengths = edges.map(([a, b]) => Math.hypot(a.x - b.x, a.y - b.y));
   const tolerance = 1e-8;

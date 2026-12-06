@@ -16,7 +16,7 @@ export function contain(width, height, imageWidth, imageHeight) {
     width: imageWidth * ratio, height: imageHeight * ratio };
 }
 
-function ray(point, k, width, height) {
+export function ray(point, k, width, height) {
   return [(point.x * width - k[2]) / k[0], (point.y * height - k[5]) / k[4], 1];
 }
 
@@ -48,21 +48,21 @@ export function depthPoint(view, point) {
     edge, scaleRisk: edge || wider.length < 40 || (high - low) / z > .055 };
 }
 
-function toWorldDirection(view, v) {
+export function toWorldDirection(view, v) {
   const m = view.extrinsics;
   return [0, 1, 2].map(i => m[i] * v[0] + m[i + 4] * v[1] + m[i + 8] * v[2]);
 }
 
-function cameraCenter(view) {
+export function cameraCenter(view) {
   return multiply(toWorldDirection(view, [view.extrinsics[3], view.extrinsics[7], view.extrinsics[11]]), -1);
 }
 
-function toCamera(view, world) {
+export function toCamera(view, world) {
   const m = view.extrinsics;
   return [0, 4, 8].map(i => m[i] * world[0] + m[i + 1] * world[1] + m[i + 2] * world[2] + m[i + 3]);
 }
 
-function project(view, camera) {
+export function project(view, camera) {
   const k = view.intrinsics;
   return { x: (camera[0] * k[0] / camera[2] + k[2]) / view.width,
     y: (camera[1] * k[4] / camera[2] + k[5]) / view.height };

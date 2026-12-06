@@ -576,3 +576,45 @@ test('curve requires depth separation and increasing meters, and prefers three m
   assert.deepEqual(fit(reversed).conflict, [2, 0]);
   assert.equal(fit(points.slice(0, 2)).issue, 'few-points');
 });
+
+test('video geometry recovers separate depth layers without using monocular depth', async () => {
+  const { reconstructScan } = await import('../module-src/vizualni-metr/scan-geometry.mjs');
+  const width=180,height=112,f=120;
+  let seed=13579;
+  const patterns=Array.from({length:2},()=>Uint8Array.from({length:(width+40)*height},()=>{
+    seed=(Math.imul(seed,1664525)+1013904223)|0;
+    return seed>>>24;
+  }));
+  function view(index, position=index*.15) {
+    const gray=Uint8Array.from({length:width*height},(_,i)=>{
+      const x=i%width,y=Math.floor(i/width);
+      const near=x+index*8<84;
+      return patterns[near?0:1][y*(width+40)+x+index*(near?8:4)];
+    });
+    return {width,height,gray,depth:new Float32Array(gray.length).fill(.8),
+      intrinsics:[f,0,width/2,0,f,height/2,0,0,1],extrinsics:[1,0,0,-position,0,1,0,0,0,0,1,0]};
+  }
+  const views=[0,1,2,3].map(index=>view(index));
+  const result=reconstructScan(views);
+  for (const [region,truth] of [[s=>s.x<59,2.25],[s=>s.x>103,4.5]]) {
+    const recovered=result.samples.filter(region);
+    assert.ok(recovered.length>80);
+    assert.ok(recovered.filter(s=>Math.abs(s.xyz[2]-truth)<.09).length>.95*recovered.length);
+  }
+  assert.equal(reconstructScan(views.map((_,i)=>view(i,0))).samples.length,0);
+  assert.equal(reconstructScan([view(0),view(1),view(1)]).samples.length,0);
+  assert.equal(reconstructScan(views.map(v=>({...v,gray:new Uint8Array(v.gray.length)}))).samples.length,0);
+});
+
+test('3D scan measures known scale and rejects nonplanar or crossing area selections', async () => {
+  const { scanArea, scanScale, closestScanSample } = await import('../module-src/vizualni-metr/scan-measure.mjs');
+  const rectangle=[[0,0,4],[1.2,0,4],[1.2,.72,4],[0,.72,4]];
+  assert.ok(Math.abs(scanArea(rectangle).squareMeters-.864)<1e-10);
+  assert.equal(scanArea([rectangle[0],rectangle[2],rectangle[1],rectangle[3]]).issue,'outline');
+  assert.equal(scanArea([...rectangle.slice(0,3),[0,.72,4.5]]).issue,'plane');
+  assert.equal(scanScale(rectangle[0],rectangle[1],2.4),2);
+  assert.equal(scanScale(rectangle[0],rectangle[0],1),null);
+  const model={width:100,height:100,step:5,samples:[{x:50,y:50}]};
+  assert.equal(closestScanSample(model,.505,.505),model.samples[0]);
+  assert.equal(closestScanSample(model,.8,.9),null);
+});

@@ -38,8 +38,75 @@
   <div id="capture-tabs" class="switch" aria-label="Způsob fotografování">
     <button data-capture="single" aria-pressed="true"><svg><use href="#i-camera"/></svg>Jeden snímek</button>
     <button data-capture="series" aria-pressed="false"><svg><use href="#i-series"/></svg>Série</button>
+    <button data-capture="scan" aria-pressed="false"><svg><use href="#i-grid"/></svg>3D sken</button>
     <button data-capture="plane" aria-pressed="false"><svg><use href="#i-plane"/></svg>Rovina</button>
   </div>
+  <section id="scan-workspace" hidden aria-labelledby="scan-title">
+    <h2 id="scan-title" class="scan-heading">3D sken z videa</h2>
+    <div id="scan-capture">
+      <video id="scan-video" aria-label="Živý pohled kamery" muted playsinline hidden></video>
+      <div class="sheet scan-capture-guide">
+        <p>Posouvejte telefon pomalu do strany. Blízký objekt i cíl v pozadí držte v záběru.</p>
+        <div class="actions">
+          <button id="scan-camera" type="button" class="primary">Zapnout kameru</button>
+          <button id="scan-open" type="button">Vybrat video</button>
+          <input id="scan-file" type="file" accept="video/*" hidden>
+          <button id="scan-record" type="button" class="primary" hidden>Zachytit průjezd</button>
+          <button id="scan-finish" type="button" hidden>Vyhodnotit sken</button>
+          <button id="scan-reset" type="button" hidden>Nový průjezd</button>
+        </div>
+        <div id="scan-capture-progress" hidden>
+          <p id="scan-count"></p><progress id="scan-coverage" max="6" value="0" aria-label="Zachycené záběry"></progress>
+        </div>
+      </div>
+    </div>
+    <div class="sheet scan-status-row">
+      <p id="scan-status" role="status"></p><progress id="scan-progress" aria-label="Výpočet 3D skenu" hidden></progress>
+    </div>
+    <div id="scan-result" hidden>
+      <div class="switch" aria-label="Pohled 3D skenu">
+        <button type="button" data-scan-view="depth" aria-pressed="true">Korekce hloubky</button>
+        <button type="button" data-scan-view="model" aria-pressed="false">Měření v 3D</button>
+      </div>
+      <div id="scan-stage">
+        <canvas id="scan-canvas" tabindex="0" aria-label="Vyberte bod na snímku nebo v 3D modelu"></canvas>
+        <div id="scan-spectrum" aria-label="Spektrum vzdálenosti"><span>Dál</span><i><b id="scan-spectrum-mark" hidden></b></i><span>Blíž</span></div>
+        <span id="scan-view-label"></span>
+      </div>
+      <div class="sheet scan-result-controls">
+        <div id="scan-source" class="switch" aria-label="Zdroj hloubkové mapy">
+          <button type="button" data-scan-source="photo" aria-pressed="false">Odhad z fotky</button>
+          <button type="button" data-scan-source="scan" aria-pressed="true">Po 3D korekci</button>
+        </div>
+        <div id="scan-orbit" class="scan-row" hidden>
+          <button type="button" data-scan-turn="-1" aria-label="Otočit doleva">‹</button>
+          <button type="button" data-scan-turn="1" aria-label="Otočit doprava">›</button>
+          <span>Táhněte pro otáčení, klepněte na bod pro měření.</span>
+        </div>
+        <div class="switch" aria-label="Typ měření ve skenu">
+          <button type="button" data-scan-mode="range" aria-pressed="true">Od kamery</button>
+          <button type="button" data-scan-mode="length" aria-pressed="false">Bod–bod</button>
+          <button type="button" data-scan-mode="area" aria-pressed="false">Plocha</button>
+          <button type="button" data-scan-mode="scale" aria-pressed="false">Měřítko</button>
+        </div>
+        <form id="scan-scale" hidden>
+          <label for="scan-known">Známá délka mezi dvěma body v cm</label>
+          <div class="scan-row"><input id="scan-known" inputmode="decimal" autocomplete="off"><button type="submit" class="primary" id="scan-apply">Použít délku</button></div>
+        </form>
+        <div id="scan-comparison">
+          <div><small>Odhad z fotky</small><output id="scan-automatic">—</output></div>
+          <div><small>Po 3D korekci</small><output id="scan-corrected">—</output></div>
+        </div>
+        <output id="scan-measurement" aria-live="polite" hidden></output>
+        <p id="scan-hint" role="status"></p>
+        <div class="scan-row">
+          <small id="scan-scale-status"></small>
+          <button type="button" id="scan-undo">Vrátit bod</button>
+          <button type="button" id="scan-new">Nový sken</button>
+        </div>
+      </div>
+    </div>
+  </section>
   <div id="measure-tabs" class="switch" aria-label="Typ měření" hidden>
     <button data-mode="camera" aria-pressed="true"><svg><use href="#i-camera"/></svg>Od kamery</button>
     <button data-mode="pair" aria-pressed="false"><svg><use href="#i-points"/></svg>Bod–bod</button>

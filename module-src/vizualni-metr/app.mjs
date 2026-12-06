@@ -12,11 +12,13 @@ import { depthPoint, referenceQuality, repeatsReference, seriesPoint, suggestCor
 import { imageBox, initialView, MAX_ZOOM, zoomAt } from './viewport.mjs';
 import { exportEntries, snapshotFrame } from './export.mjs';
 import { INPUT_LONG_EDGE } from './depth-config.mjs';
+import { bindScanWorkspace } from './scan-ui.mjs';
 
 const $ = id => document.getElementById(id);
 const main = $('meter');
 const video = $('video');
 const stage = $('scene');
+const scan = bindScanWorkspace();
 const photo = $('photo');
 const marks = $('marks');
 const loupe = $('loupe');
@@ -829,6 +831,20 @@ function paint() {
 }
 
 function render() {
+  const scanning = captureMode === 'scan';
+  $('scan-workspace').hidden = !scanning;
+  stage.hidden = scanning;
+  if (scanning) {
+    for (const id of ['capture-controls','measure-tabs','scale-controls','result','area-review','workspace-toggle','photo-files','progress','status']) {
+      $(id).hidden = true;
+    }
+    $('export').disabled = true;
+    $('capture-tabs').hidden = false;
+    main.classList.remove('measuring');
+    for (const tab of document.querySelectorAll('[data-capture]')) tab.setAttribute('aria-pressed',String(tab.dataset.capture==='scan'));
+    return;
+  }
+  $('status').hidden = false;
   const measuring = Boolean(frame);
   $('capture-tabs').hidden = $('capture-controls').hidden = measuring;
   $('measure-tabs').hidden = !measuring || scaling || reviewingAreas;
@@ -1182,6 +1198,7 @@ function details(title, entries, compare = false) {
 $('help').onclick = () => details('Jak měřit', [
   ['Od kamery', 'Označte jeden bod. Vzdálenost se počítá od polohy kamery při prvním snímku.'],
   ['Bod–bod', 'Označte dva body. Výsledkem je jejich přímá vzdálenost v prostoru.'],
+  ['3D sken', 'Proveďte krátký boční průjezd kamerou nebo otevřete video. Známým úsekem nastavíte měřítko 3D modelu.'],
   ['Série', 'Pořiďte tři překrývající se záběry při bočním posunu telefonu. Cíl musí být ve všech.'],
   ['Měřítko', 'Uložte jeden nebo více úseků známé délky. Pro sérii vyberte stejné konce také v dalších záběrech.'],
   ['Hloubka', 'Barevná vrstva ukazuje vzdálenost od kamery. Metry se zobrazí po kalibraci.'],
@@ -1472,9 +1489,11 @@ function setMode(mode) {
 for (const tab of document.querySelectorAll('[data-capture]')) tab.onclick = () => {
   const mode = tab.dataset.capture;
   if (mode === captureMode && (mode === 'plane') === (measureMode === 'plane')) return;
+  const wasScan = captureMode === 'scan';
+  if (wasScan) scan.reset();
   captureMode = mode;
   if (mode === 'plane' || measureMode === 'plane') setMode(mode === 'plane' ? 'plane' : 'camera');
-  reset(true);
+  reset(!wasScan && mode !== 'scan');
 };
 
 for (const tab of document.querySelectorAll('[data-mode]')) tab.onclick = () => {
@@ -2944,6 +2963,7 @@ $('scale-form').onsubmit = event => {
 $('retry').onclick = infer;
 new ResizeObserver(paint).observe(stage);
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) scan.pause();
   if (document.hidden && (stream || starting)) {
     stopCamera();
     render();
@@ -2951,8 +2971,8 @@ document.addEventListener('visibilitychange', () => {
 });
 const lifecycle = {
   start() { main.hidden = false; render(); },
-  pause() { stopCamera(); render(); },
-  stop() { reset(); cancelAnalysis(); if (dialog.open) dialog.close(); if (exportDialog.open) exportDialog.close(); if ($('object-dialog').open) $('object-dialog').close(); main.hidden = true; },
+  pause() { scan.pause(); stopCamera(); render(); },
+  stop() { scan.reset(); reset(); cancelAnalysis(); if (dialog.open) dialog.close(); if (exportDialog.open) exportDialog.close(); if ($('object-dialog').open) $('object-dialog').close(); main.hidden = true; },
 };
 if (host && window.parent !== window) host.register(lifecycle);
 else lifecycle.start();
