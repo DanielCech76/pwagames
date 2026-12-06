@@ -1,0 +1,160 @@
+{
+  "format": 1,
+  "id": "vizualni-metr",
+  "version": "1.15.0",
+  "apiVersion": 1,
+  "minCoreVersion": "2.1.2",
+  "maxCoreMajor": 2,
+  "dataSchema": 1,
+  "name": "Vizuální metr",
+  "description": "Odhad vzdálenosti od kamery a mezi dvěma body z fotky nebo série snímků.",
+  "icon": "📏",
+  "theme": "green",
+  "permissions": [
+    "Kamera (až po zapnutí)"
+  ],
+  "fullscreen": false,
+  "entry": "index.html",
+  "files": [
+    {
+      "path": "LICENSE-fflate.txt",
+      "size": 1069,
+      "sha256": "805f6cb28bb8b6d3a0badd83c93bccd9671fa01a3b4b92b7042b0743325ac243"
+    },
+    {
+      "path": "app.mjs",
+      "size": 136724,
+      "sha256": "f44a591f6a929ad036efd85de7a8b9e97565ce8521ceb0171e906a5d620d13b7"
+    },
+    {
+      "path": "area-calibration.mjs",
+      "size": 2834,
+      "sha256": "69bccc5841456c4cb4daf6422e8a09097909750acacc95bf319a43fac2e7bf4a"
+    },
+    {
+      "path": "area-detect.mjs",
+      "size": 7561,
+      "sha256": "99c16bd7c55d9bc0f0f20f7d04fb9702b9be0aa99196fccb5ba8e8c4952bdecf"
+    },
+    {
+      "path": "bridge.js",
+      "size": 1994,
+      "sha256": "274714f9194d58b1c8f24f5d0357981e316ba77242bf47ad9063fd8163aae433"
+    },
+    {
+      "path": "calibration.mjs",
+      "size": 3401,
+      "sha256": "a6f5ea5848ebd8210ed672594617ec83f227f0e1c6c13f0c2d0a8b898b7ad7e2"
+    },
+    {
+      "path": "camera-model.mjs",
+      "size": 1445,
+      "sha256": "bd93d56c9b3b4a81d617cf9fffcc14b27e7f8a7d8e091b04520b04166d1f3133"
+    },
+    {
+      "path": "depth-config.mjs",
+      "size": 274,
+      "sha256": "30df49acfe8d5fabbfc5adf157d62772cd5d158e6bb0d8c7260996c342df4df9"
+    },
+    {
+      "path": "depth-map.mjs",
+      "size": 1537,
+      "sha256": "39c123d2e4a2e80135f89f20719fbef6241cd1ebfdd9ccfeb048dd7f7eb5ab3a"
+    },
+    {
+      "path": "depth-worker.mjs",
+      "size": 7237,
+      "sha256": "9af17b509f0b6fff2910005c949bef607f2b68823601e3e00288ea6668efe56a"
+    },
+    {
+      "path": "edge-depth.mjs",
+      "size": 4164,
+      "sha256": "50a8bfc8f977bad478b2928bf0df2fcb83018863477549ff389ef4f36a6e9600"
+    },
+    {
+      "path": "edge-snap.mjs",
+      "size": 6028,
+      "sha256": "7add2a5320fd5618dcc014f10078632904c22a2ee5b2eb45177bd74c1275308a"
+    },
+    {
+      "path": "export.mjs",
+      "size": 6289,
+      "sha256": "6deab23faf7059261393beb7d0e15e530bcb2ca559dc749f5ea047420fc6b0c9"
+    },
+    {
+      "path": "fflate.js",
+      "size": 32665,
+      "sha256": "c3b34f2e9f5e74d4d7d64e01cac7a0c01954c6c406414d42185c7b53d6875ddf"
+    },
+    {
+      "path": "geometry.mjs",
+      "size": 9880,
+      "sha256": "69cf03caadd292ce4aca47cd65ff2508b6173e711bf2d0420ae1ec8dd8741710"
+    },
+    {
+      "path": "index.html",
+      "size": 26123,
+      "sha256": "afb3b2fcd8708d5ea197d0367a05ddc5de2646aa3ef96800624b76cb84d38601"
+    },
+    {
+      "path": "plane.mjs",
+      "size": 12650,
+      "sha256": "558077e755d30e463e0c806f96ef9474e43feeb4562956a99a6e7a141714d1f4"
+    },
+    {
+      "path": "range-calibration.mjs",
+      "size": 4956,
+      "sha256": "300aecc1cc36aaa0c7e59d9816484c689060010d1c5668df37778f7fdba22c80"
+    },
+    {
+      "path": "reference-library.mjs",
+      "size": 1528,
+      "sha256": "5db2e80b04f4e6140b8f13a361e376f81c5d81793110048785bc2b89b123d073"
+    },
+    {
+      "path": "scan-capture.mjs",
+      "size": 4080,
+      "sha256": "9247b8c21036b6b54ae327f451b4d814f9dc071b470a2708e3b8d2ffd7cb72ae"
+    },
+    {
+      "path": "scan-display.mjs",
+      "size": 9809,
+      "sha256": "1b46c34883472657e669ee6d9fe58c1dbbcf37b5873808d1cb9f5e18881447be"
+    },
+    {
+      "path": "scan-fusion.mjs",
+      "size": 8044,
+      "sha256": "b9832c10cde4e1b56e7d217e9fdad72d8fd0e03e5fdf4dca8e02af6360b104f0"
+    },
+    {
+      "path": "scan-geometry.mjs",
+      "size": 10816,
+      "sha256": "8d80049b6a62a9f363c17585cc8a9ef9bda2a83542544c5959bd782ce3dc6a75"
+    },
+    {
+      "path": "scan-measure.mjs",
+      "size": 3007,
+      "sha256": "e1b3c7034d1d27c89f9013f17732601650843068bccf466874197859c7365567"
+    },
+    {
+      "path": "scan-ui.mjs",
+      "size": 28928,
+      "sha256": "893315bbca497a7cdf7a1e0d3ee454b980a9806f916dfe1fb4ecb0682eabec63"
+    },
+    {
+      "path": "scene-profiles.mjs",
+      "size": 2823,
+      "sha256": "70e57d79b9b46b410cb2a678de7b91c6d2cd89720c60ad265c78d99f63c7d477"
+    },
+    {
+      "path": "style.css",
+      "size": 23587,
+      "sha256": "a5c96bcdcffce208dbc32dfe07afb52d915bd73874e74ffab56efa01ca5aec1f"
+    },
+    {
+      "path": "viewport.mjs",
+      "size": 1180,
+      "sha256": "6e99a2d8523ce8a2a0edcaadfb1593e51410faf9cb99e12d5ba1353c315b3a32"
+    }
+  ]
+}

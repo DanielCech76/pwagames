@@ -618,3 +618,82 @@ test('3D scan measures known scale and rejects nonplanar or crossing area select
   assert.equal(closestScanSample(model,.505,.505),model.samples[0]);
   assert.equal(closestScanSample(model,.8,.9),null);
 });
+
+test('detailed scan keeps inference windows bounded and shares observations across all 50 frames', async () => {
+  const { scanWindows, createScanFusion } = await import('../module-src/vizualni-metr/scan-fusion.mjs');
+  const { scanCaptureSettings } = await import('../module-src/vizualni-metr/scan-capture.mjs');
+  assert.deepEqual(scanCaptureSettings(2,50),{rate:2,limit:50,interval:500});
+  assert.equal(scanCaptureSettings(0,50),null);
+  assert.equal(scanCaptureSettings(2,51),null);
+  const windows=scanWindows(50);
+  assert.equal(windows[0][0],0);
+  assert.equal(windows.at(-1)[1],50);
+  assert.ok(windows.every(([start,end],i)=>end-start<=6 && (!i || windows[i-1][1]-start>=3)));
+  function view(index, localOrigin, localScale) {
+    return {width:180,height:120,index,scale:localScale,intrinsics:[160,0,90,0,160,60,0,0,1],
+      extrinsics:[1,0,0,-(index-localOrigin)*localScale*.06,0,1,0,0,0,0,1,0]};
+  }
+  const reconstruct=([frame])=>{
+    const f=frame.scale;
+    return {step:4,samples:Array.from({length:9},(_,i)=>{
+      const x=75+i%3*4,y=55+Math.floor(i/3)*4;
+      return {x,y,support:2,tone:100,xyz:[(x-90)*f/80,(y-60)*f/80,2*f]};
+    })};
+  };
+  const fusion=createScanFusion();
+  for (const [start,end] of windows) {
+    const localScale=start%4===0?1:1.55;
+    const views=Array.from({length:end-start},(_,i)=>view(start+i,start,localScale));
+    fusion.add(start,views,reconstruct);
+  }
+  const result=fusion.finish();
+  assert.equal(result.views,50);
+  assert.equal(result.skipped,0);
+  assert.equal(result.imageSamples.length,9);
+  assert.ok(result.triangles.length>70);
+  assert.ok(result.samples.at(-1).xyz[0]>2.5);
+  assert.ok(result.samples.every(point=>Math.abs(point.xyz[2]-2)<1e-8));
+  assert.equal(result.imageSamples[0].x,75);
+});
+
+test('scan registers rotation and scale from shared views and leaves depth discontinuities open', async () => {
+  const { registerScanWindow, scanTriangles } = await import('../module-src/vizualni-metr/scan-fusion.mjs');
+  const view=(center,rows)=>({extrinsics:rows.flatMap(row=>[...row,-row.reduce((sum,n,i)=>sum+n*center[i],0)])});
+  const identity=[[1,0,0],[0,1,0],[0,0,1]], rotation=[[0,1,0],[-1,0,0],[0,0,1]];
+  const truth=([x,y,z])=>[3-2*y,4+2*x,5+2*z];
+  const points=[[0,0,0],[1,.1,0],[2,.2,.1]];
+  const transformation=registerScanWindow(points.map(point=>({local:view(point,identity),global:view(truth(point),rotation)})));
+  assert.ok(transformation);
+  const predicted=transformation.point([3,4,5]);
+  assert.ok(Math.hypot(...predicted.map((n,i)=>n-truth([3,4,5])[i]))<1e-8);
+  assert.equal(registerScanWindow(points.map(point=>({local:view(point,identity),global:view([0,0,0],identity)}))),null);
+  const patch=[{x:0,y:0,xyz:[0,0,4]},{x:4,y:0,xyz:[.1,0,4]},
+    {x:0,y:4,xyz:[0,.1,4]},{x:4,y:4,xyz:[.1,.1,8]}];
+  assert.equal(scanTriangles(patch,4,[160,0,0,0,160,0,0,0,1]).length,0);
+  assert.equal(scanTriangles(patch.slice(0,3),4,[160,0,0,0,160,0,0,0,1]).length,1);
+});
+
+test('only scale references contribute, and zoom and orbit stay fixed on the chosen origin', async () => {
+  const { fitScanReferences, scanCoordinates } = await import('../module-src/vizualni-metr/scan-measure.mjs');
+  const { scanProjection } = await import('../module-src/vizualni-metr/scan-display.mjs');
+  const refs=[
+    {id:1, raw:1, original:2, meters:2},
+    {id:2, raw:2, original:4, meters:4},
+    {id:3, raw:3, original:6, meters:15},
+    {id:4, raw:4, original:8, meters:40, control:true}
+  ];
+  const fit=fitScanReferences(refs);
+  assert.deepEqual(fit.accepted,[1,2]);
+  assert.equal(fit.control,undefined);
+  assert.ok(fit.conflict);
+  assert.ok(Math.abs(fit.factor-2)<1e-12 && Math.abs(fit.photoFactor-1)<1e-12);
+  assert.equal(fitScanReferences(refs.slice(1,3)).factor,null);
+  assert.equal(fitScanReferences(refs.slice(-1)).factor,null);
+  const origin=[.5,-.4,1.3];
+  assert.deepEqual(scanCoordinates([1,-.9,2.3],origin,2).map(n=>Math.round(n)),[1,1,2]);
+  const settings={width:400,height:300,origin,extent:5};
+  const first=scanProjection({...settings,zoom:1,angle:0,pitch:.3});
+  const rotated=scanProjection({...settings,zoom:2,angle:1.3,pitch:-.3});
+  assert.deepEqual(first(origin),rotated(origin));
+  assert.notDeepEqual(first([1,1,1]),rotated([1,1,1]));
+});

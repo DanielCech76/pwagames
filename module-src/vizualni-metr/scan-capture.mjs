@@ -1,10 +1,16 @@
 const size=72;
-export const scanFrameLimit=6;
+export const scanFrameLimit=50;
+
+export function scanCaptureSettings(rate,limit) {
+  if (!Number.isFinite(rate) || rate<.5 || rate>5 ||
+      !Number.isInteger(limit) || limit<3 || limit>scanFrameLimit) return null;
+  return {rate,limit,interval:1000/rate};
+}
 
 export function frameQuality(video) {
   const canvas=document.createElement('canvas');
   canvas.width=size;
-  canvas.height=Math.max(42,Math.round(size*video.videoHeight/video.videoWidth));
+  canvas.height=Math.min(140,Math.max(42,Math.round(size*video.videoHeight/video.videoWidth)));
   const context=canvas.getContext('2d',{willReadFrequently:true});
   context.drawImage(video,0,0,canvas.width,canvas.height);
   const rgba=context.getImageData(0,0,canvas.width,canvas.height).data;
@@ -68,7 +74,7 @@ function patch(pixels,x,y) {
 }
 
 export function grabScanFrame(video) {
-  const scale=Math.min(1,1080/Math.max(video.videoWidth,video.videoHeight));
+  const scale=Math.min(1,720/Math.max(video.videoWidth,video.videoHeight));
   const canvas=document.createElement('canvas');
   canvas.width=Math.round(video.videoWidth*scale);
   canvas.height=Math.round(video.videoHeight*scale);

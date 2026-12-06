@@ -47,6 +47,10 @@
       <video id="scan-video" aria-label="Živý pohled kamery" muted playsinline hidden></video>
       <div class="sheet scan-capture-guide">
         <p>Posouvejte telefon pomalu do strany. Blízký objekt i cíl v pozadí držte v záběru.</p>
+        <div class="scan-settings">
+          <label for="scan-rate">Frekvence (snímků/s)<input id="scan-rate" type="number" min="0.5" max="5" step="0.5" value="2"></label>
+          <label for="scan-limit">Max. snímků<input id="scan-limit" type="number" min="3" max="50" step="1" value="50"></label>
+        </div>
         <div class="actions">
           <button id="scan-camera" type="button" class="primary">Zapnout kameru</button>
           <button id="scan-open" type="button">Vybrat video</button>
@@ -56,7 +60,7 @@
           <button id="scan-reset" type="button" hidden>Nový průjezd</button>
         </div>
         <div id="scan-capture-progress" hidden>
-          <p id="scan-count"></p><progress id="scan-coverage" max="6" value="0" aria-label="Zachycené záběry"></progress>
+          <p id="scan-count"></p><progress id="scan-coverage" max="50" value="0" aria-label="Zachycené záběry"></progress>
         </div>
       </div>
     </div>
@@ -67,6 +71,7 @@
       <div class="switch" aria-label="Pohled 3D skenu">
         <button type="button" data-scan-view="depth" aria-pressed="true">Korekce hloubky</button>
         <button type="button" data-scan-view="model" aria-pressed="false">Měření v 3D</button>
+        <button type="button" data-scan-view="coords" aria-pressed="false">Souřadnice</button>
       </div>
       <div id="scan-stage">
         <canvas id="scan-canvas" tabindex="0" aria-label="Vyberte bod na snímku nebo v 3D modelu"></canvas>
@@ -81,7 +86,31 @@
         <div id="scan-orbit" class="scan-row" hidden>
           <button type="button" data-scan-turn="-1" aria-label="Otočit doleva">‹</button>
           <button type="button" data-scan-turn="1" aria-label="Otočit doprava">›</button>
-          <span>Táhněte pro otáčení, klepněte na bod pro měření.</span>
+          <button type="button" data-scan-zoom="-1" aria-label="Oddálit model">−</button>
+          <button type="button" data-scan-zoom="1" aria-label="Přiblížit model">+</button>
+          <span>Tahem otočíte, dvěma prsty přiblížíte.</span>
+        </div>
+        <div id="scan-layers" class="switch" aria-label="Vrstva 3D modelu" hidden>
+          <button type="button" data-scan-layer="mesh" aria-pressed="true">Síť ploch</button>
+          <button type="button" data-scan-layer="points" aria-pressed="false">Mračno bodů</button>
+        </div>
+        <div id="scan-coordinates-panel" hidden>
+          <div class="scan-row"><strong>Posun počátku O</strong><output id="scan-origin-values" aria-live="polite"></output></div>
+          <div class="scan-row" role="group" aria-label="Osy povolené pro posun">
+            <span>Posun v 1–2 osách</span>
+            <button type="button" data-scan-axis="0" aria-pressed="true">X</button>
+            <button type="button" data-scan-axis="1" aria-pressed="false">Y</button>
+            <button type="button" data-scan-axis="2" aria-pressed="true">Z</button>
+          </div>
+          <label data-axis-control="0">Posun X <input type="range" min="-100" max="100" step="1" value="0" data-scan-shift="0"></label>
+          <label data-axis-control="1" hidden>Posun Y <input type="range" min="-100" max="100" step="1" value="0" data-scan-shift="1"></label>
+          <label data-axis-control="2">Posun Z <input type="range" min="-100" max="100" step="1" value="0" data-scan-shift="2"></label>
+          <div class="scan-row"><span id="scan-grid-caption">Mřížky</span>
+            <label><input type="checkbox" data-scan-grid="0" checked> YZ</label>
+            <label><input type="checkbox" data-scan-grid="1" checked> XZ</label>
+            <label><input type="checkbox" data-scan-grid="2" checked> XY</label>
+          </div>
+          <small id="scan-point-coordinates"></small>
         </div>
         <div class="switch" aria-label="Typ měření ve skenu">
           <button type="button" data-scan-mode="range" aria-pressed="true">Od kamery</button>
@@ -90,8 +119,14 @@
           <button type="button" data-scan-mode="scale" aria-pressed="false">Měřítko</button>
         </div>
         <form id="scan-scale" hidden>
-          <label for="scan-known">Známá délka mezi dvěma body v cm</label>
-          <div class="scan-row"><input id="scan-known" inputmode="decimal" autocomplete="off"><button type="submit" class="primary" id="scan-apply">Použít délku</button></div>
+          <div class="switch" aria-label="Typ reference">
+            <button type="button" data-scan-reference="segment" aria-pressed="true">Známý úsek</button>
+            <button type="button" data-scan-reference="range" aria-pressed="false">Od kamery k bodu</button>
+          </div>
+          <label id="scan-known-label" for="scan-known">Známá délka mezi dvěma body v cm</label>
+          <div class="scan-row"><input id="scan-known" inputmode="decimal" autocomplete="off"><button type="submit" class="primary" id="scan-apply">Přidat referenci</button></div>
+          <label class="scan-check"><input id="scan-control" type="checkbox"> Jen ke kontrole</label>
+          <div id="scan-references" aria-label="Uložené reference"></div>
         </form>
         <div id="scan-comparison">
           <div><small>Odhad z fotky</small><output id="scan-automatic">—</output></div>

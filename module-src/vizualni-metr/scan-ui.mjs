@@ -1,7 +1,7 @@
 import { INPUT_LONG_EDGE } from './depth-config.mjs';
 import { depthPoint, distance } from './geometry.mjs';
-import { decodedFrame, frameQuality, grabScanFrame, scanFrameChange, scanFrameLimit } from './scan-capture.mjs';
-import { closestScanSample, scanArea, scanScale } from './scan-measure.mjs';
+import { decodedFrame, frameQuality, grabScanFrame, scanFrameChange, scanCaptureSettings } from './scan-capture.mjs';
+import { closestScanSample, fitScanReferences, scanArea, scanCoordinates } from './scan-measure.mjs';
 import { paintScan, scanBounds, scanDepthLayers } from './scan-display.mjs';
 
 const formats = new Intl.NumberFormat('cs-CZ',{maximumFractionDigits:2});
@@ -16,8 +16,26 @@ const issues = {
 export function bindScanWorkspace() {
   const $=id=>document.getElementById(id);
   const root=$('scan-workspace'), video=$('scan-video'), canvas=$('scan-canvas');
-  let stream, captureTimer, captureStart, captureTime, previous, importJob, worker, watchdog, opening=false, generation=0;
-  let frames=[], model, bounds, layers, photoView, factor, photoFactor, knownMeters, reference, target;
+  const rate=$('scan-rate'), limit=$('scan-limit');
+  const storage=window.ArcadeHost?.storage??window.localStorage;
+  const settingsKey='scan-capture-settings-v1';
+  const captureSettings=()=>scanCaptureSettings(Number(rate.value),Number(limit.value));
+  try {
+    const saved=JSON.parse(storage.getItem(settingsKey));
+    if (saved && scanCaptureSettings(saved.rate,saved.limit)) {
+      rate.value=saved.rate;
+      limit.value=saved.limit;
+    }
+  } catch {
+    // Default settings remain available without persistent storage.
+  }
+  let stream, captureTimer, captureTime, previous, importJob, worker, watchdog, opening=false, generation=0;
+  let sampled=0;
+  let frames=[], model, bounds, layers, photoView, factor, photoFactor, target;
+  let references=[], nextReference=1, editingReference=null, referenceMode='segment', fit;
+  let activeAxes=[0,2], axisOffset=[0,0,0], zoom=1, layer='mesh';
+  const pointers=new Map();
+  let pinch;
   let mode='range', shown='depth', source='scan', selected=[], angle=-.5, pitch=-.34, gesture, projection;
   let hint='', keyboardPoint={x:.5,y:.5};
   const visible=(id,yes)=>{$(id).hidden=!yes;};
@@ -25,7 +43,8 @@ export function bindScanWorkspace() {
   const pressed=(key,value)=>scanButtons(key).forEach(button=>button.setAttribute('aria-pressed',String(button.getAttribute('data-scan-'+key)===value)));
 
   function status(message='',work=false,portion) {
-    $('scan-status').textContent=message;
+    const label=$('scan-status');
+    if (label.textContent!==message) label.textContent=message;
     visible('scan-progress',work);
     if (Number.isFinite(portion)) $('scan-progress').value=Math.min(1,Math.max(0,portion));
     else $('scan-progress').removeAttribute('value');
@@ -34,19 +53,23 @@ export function bindScanWorkspace() {
   function renderCapture() {
     visible('scan-capture',!model);
     visible('scan-result',Boolean(model));
-    visible('scan-camera',!stream && !frames.length);
+    visible('scan-camera',!stream && !sampled);
     $('scan-camera').disabled=opening || !navigator.mediaDevices?.getUserMedia || Boolean(worker || importJob);
-    visible('scan-open',!stream && !frames.length);
+    visible('scan-open',!stream && !sampled);
     $('scan-open').disabled=Boolean(worker || importJob);
-    visible('scan-record',Boolean(stream && !frames.length && !captureTimer));
+    const max=captureSettings()?.limit??50;
+    visible('scan-record',Boolean(stream && sampled<max && !captureTimer));
+    $('scan-record').textContent=sampled?'Pokračovat ve snímání':'Zachytit průjezd';
     $('scan-record').disabled=opening || video.readyState<2;
-    visible('scan-finish',frames.length>=3);
+    visible('scan-finish',Boolean(captureTimer || frames.length>=3));
+    $('scan-finish').textContent=captureTimer?'Dokončit sken':'Vyhodnotit sken';
     $('scan-finish').disabled=Boolean(worker || importJob);
-    visible('scan-reset',Boolean(frames.length || captureTimer || stream || opening || worker || importJob));
-    visible('scan-capture-progress',Boolean(frames.length || captureTimer));
-    const count=Math.min(frames.length,scanFrameLimit);
-    $('scan-count').textContent=count+' / '+scanFrameLimit+' záběrů';
-    $('scan-coverage').value=count;
+    visible('scan-reset',Boolean(sampled || captureTimer || stream || opening || worker || importJob));
+    visible('scan-capture-progress',Boolean(sampled || captureTimer));
+    rate.disabled=limit.disabled=Boolean(sampled || captureTimer || importJob || worker);
+    $('scan-count').textContent=sampled+' / '+max+' snímků · '+frames.length+' se změnou pohledu';
+    $('scan-coverage').max=max;
+    $('scan-coverage').value=sampled;
   }
 
   function stopCapture() {
@@ -76,7 +99,11 @@ export function bindScanWorkspace() {
     stopWorker();
     closeCamera();
     frames=[];
-    previous=model=bounds=layers=photoView=factor=photoFactor=knownMeters=reference=target=null;
+    sampled=0;
+    previous=model=bounds=layers=photoView=factor=photoFactor=target=null;
+    references=[];fit=null;editingReference=null;nextReference=1;referenceMode='segment';
+    activeAxes=[0,2];axisOffset=[0,0,0];zoom=1;layer='mesh';
+    pointers.clear();pinch=null;
     angle=-.5;
     pitch=-.34;
     mode='range';
@@ -87,12 +114,14 @@ export function bindScanWorkspace() {
     projection=gesture=null;
     keyboardPoint={x:.5,y:.5};
     $('scan-known').value='';
+    $('scan-control').checked=false;
     status();
     renderCapture();
   }
 
   function acceptFrame(input) {
     if (!input.videoWidth || !input.videoHeight || input.readyState<2) return;
+    sampled++;
     const candidate=frameQuality(input);
     const decision=scanFrameChange(previous,candidate);
     if (decision!=='accept') return decision;
@@ -141,27 +170,30 @@ export function bindScanWorkspace() {
 
   function record() {
     if (!stream || captureTimer || video.readyState<2) return;
-    captureStart=performance.now();
+    const settings=captureSettings();
+    if (!settings) {rate.reportValidity();limit.reportValidity();return;}
     captureTime=-1;
-    captureTimer=setInterval(()=>{
-      if (frames.length>=scanFrameLimit || performance.now()-captureStart>16000) {
-        stopCapture();
-        status(frames.length>=3?'Záběry jsou připravené. Vyhodnoťte sken.':'Záběrů je málo. Zopakujte pomalý boční průjezd.');
-        renderCapture();
-        return;
-      }
+    const take=()=>{
       if (video.currentTime===captureTime) return;
       captureTime=video.currentTime;
       const decision=acceptFrame(video);
-      status(decision==='accept'?'Pokračujte plynule do strany.':issues[decision]??'Čekám na obraz…');
+      if (sampled>=settings.limit) {
+        closeCamera();
+        status(frames.length>=3?'Dosažen limit snímků. Záběry jsou připravené k vyhodnocení.':
+          'Dosažen limit. Použitelných záběrů je málo. Zopakujte pomalý boční průjezd.');
+      } else {
+        status(decision==='accept'?'Pokračujte plynule do strany.':issues[decision]??'Čekám na obraz…');
+      }
       renderCapture();
-    },230);
-    status('Začněte pomalým pohybem do strany.');
-    renderCapture();
+    };
+    captureTimer=setInterval(take,settings.interval);
+    take();
   }
 
   async function useVideo(file) {
     if (!file) return;
+    const settings=captureSettings();
+    if (!settings) {rate.reportValidity();limit.reportValidity();return;}
     reset();
     const job=importJob=new AbortController();
     const clip=document.createElement('video');
@@ -176,10 +208,10 @@ export function bindScanWorkspace() {
       clip.src=url;
       await ready;
       if (!(Number.isFinite(clip.duration) && clip.duration>.2)) throw new Error('Délku videa nelze určit.');
-      const end=Math.min(clip.duration-.03,20), count=Math.min(64,Math.max(8,Math.ceil(end/.21)));
-      for (let i=0;i<count && frames.length<scanFrameLimit*2;i++) {
+      const end=clip.duration-.03, count=Math.min(settings.limit,Math.ceil(end*settings.rate));
+      for (let i=0;i<count;i++) {
         if (job.signal.aborted) return;
-        const time=end*i/count;
+        const time=i/settings.rate;
         if (Math.abs(time-clip.currentTime)>.009) {
           const seeked=decodedFrame(clip,'seeked',job.signal);
           clip.currentTime=time;
@@ -189,12 +221,8 @@ export function bindScanWorkspace() {
         status('Vybírám ostré překrývající se záběry…',true,(i+1)/count);
         renderCapture();
       }
-      if (frames.length>scanFrameLimit) {
-        const accepted=frames;
-        frames=Array.from({length:scanFrameLimit},(_,i)=>accepted[Math.round(i*(accepted.length-1)/(scanFrameLimit-1))]);
-      }
       status(frames.length>=3?'Záběry z videa jsou připravené. Vyhodnoťte sken.':
-        'Video nemá dost použitelných záběrů. Zkuste kratší, pomalý boční průjezd. Z delšího videa se použije prvních 20 s.');
+        'Video nemá dost použitelných záběrů. Zkuste pomalý boční průjezd nebo vyšší frekvenci snímání.');
     } catch {
       if (!job.signal.aborted) status('Video se nepodařilo otevřít. Zkuste krátký soubor MP4 nebo WebM.');
     } finally {
@@ -209,7 +237,13 @@ export function bindScanWorkspace() {
   }
 
   function runScan() {
-    if (worker || importJob || frames.length<3) return;
+    if (worker || importJob) return;
+    stopCapture();
+    if (frames.length<3) {
+      status('Pro výpočet jsou potřeba nejméně tři použitelné záběry. Pokračujte ve snímání.');
+      renderCapture();
+      return;
+    }
     closeCamera();
     status('Připravuji Depth Anything 3…',true);
     try {
@@ -238,7 +272,10 @@ export function bindScanWorkspace() {
           model=data.model;
           bounds=scanBounds(model);
           layers=scanDepthLayers(model,photoView);
-          status('Geometrie ověřená ve více záběrech v '+formats.format(model.samples.length)+' bodech.');
+          layer=model.triangles?.length?'mesh':'points';
+          status(formats.format(model.samples.length)+' bodů · '+formats.format(model.triangles?.length??0)+
+            ' trojúhelníků · spojeno '+(model.views??frames.length)+' z '+frames.length+' použitelných záběrů.'+
+            (model.skipped?' Některé skupiny se kvůli slabému překryvu nepřipojily.':''));
           renderCapture();
           renderResult();
         } else if (data.type==='done') {
@@ -269,15 +306,39 @@ export function bindScanWorkspace() {
     }
   }
 
+  const scanOrigin=()=>bounds.center.map((value,i)=>value+(i===1?-1:1)*axisOffset[i]);
+  const coordinatesText=values=>values.map((n,i)=>'XYZ'[i]+' '+formats.format(Math.abs(n)<.00001?0:n)).join(' · ')+
+    (factor?' m':' rel.');
+
+  function renderCoordinates(current) {
+    $('scan-origin-values').textContent=coordinatesText(axisOffset.map(value=>value*(factor??1)));
+    $('scan-grid-caption').textContent=factor?'Mřížky · krok 0,5 m':'Mřížky · relativní jednotky';
+    $('scan-point-coordinates').textContent=current?.sample?'Bod vůči O · '+coordinatesText(
+      scanCoordinates(current.sample.xyz,scanOrigin(),factor??1)):'';
+    scanButtons('axis').forEach(button=>button.setAttribute('aria-pressed',String(activeAxes.includes(Number(button.dataset.scanAxis)))));
+    scanButtons('shift').forEach(input=>{
+      const i=Number(input.dataset.scanShift);
+      input.closest('[data-axis-control]').hidden=!activeAxes.includes(i);
+      input.value=axisOffset[i]/(.55*bounds.extent)*100;
+      input.setAttribute('aria-valuetext',formats.format(axisOffset[i]*(factor??1))+(factor?' m':' relativně'));
+    });
+  }
+
   function draw() {
     if (!model || root.hidden) return;
-    projection=paintScan(canvas,{image:frames[0],layers,model,bounds,selected,target,reference,angle,pitch,shown,source,mode,measurement:mode==='range'?$('scan-corrected').textContent:$('scan-measurement').textContent});
+    const origin=scanOrigin();
+    const grids=[...root.querySelectorAll('[data-scan-grid]')].map(input=>input.checked);
+    const step=factor>0 ? .5/factor : bounds.extent/8;
+    projection=paintScan(canvas,{image:frames[0],layers,model,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,
+      shown,source,mode,measurement:mode==='range'?$('scan-corrected').textContent:$('scan-measurement').textContent});
   }
 
   function renderResult() {
     if (!model) return;
     const isDepth=shown==='depth', isRange=mode==='range', isScale=mode==='scale';
     visible('scan-orbit',!isDepth);
+    visible('scan-layers',!isDepth);
+    visible('scan-coordinates-panel',shown==='coords');
     visible('scan-source',isDepth);
     visible('scan-spectrum',isDepth);
     visible('scan-comparison',isRange);
@@ -287,15 +348,22 @@ export function bindScanWorkspace() {
     pressed('view',shown);
     pressed('source',source);
     pressed('mode',mode);
-    $('scan-view-label').textContent=!isDepth?'Mračno bodů':source==='photo'?'Odhad z fotky':'Po 3D korekci';
+    pressed('layer',layer);
+    pressed('reference',referenceMode);
+    $('scan-view-label').textContent=!isDepth?(layer==='mesh'?'Síť ploch':'Mračno bodů'):source==='photo'?'Odhad z fotky':'Po 3D korekci';
+    root.querySelector('[data-scan-layer="mesh"]').disabled=!model.triangles?.length;
+    $('scan-known-label').textContent=referenceMode==='range'?'Známá vzdálenost bodu od výchozí kamery v cm':
+      'Známá délka mezi dvěma body v cm';
     const meterLabels=factor && (source==='scan' || photoFactor);
     const [farLabel,,nearLabel]=$('scan-spectrum').children;
     farLabel.textContent=meterLabels?amount(source==='scan'?layers.far:layers.photoFar):'Dál';
     nearLabel.textContent=meterLabels?amount(source==='scan'?layers.near:layers.photoNear):'Blíž';
-    $('scan-scale-status').textContent=factor?'Měřítko z úseku '+formats.format(knownMeters)+' m':
-      'Pro metry vyberte Měřítko a označte známý úsek.';
+    $('scan-scale-status').textContent=factor?'Měřítko · '+fit.accepted.length+' z '+references.filter(ref=>!ref.control).length+' referencí'+
+      (fit.conflict?' · reference se rozcházejí':''):
+      fit?.conflict?'Reference se neshodují. Zkontrolujte zadané hodnoty.':'Pro metry přidejte referenci v části Měřítko.';
     const current=selected[0]??target, points=selected.map(point=>point.sample.xyz);
-    const original=current && photoView ? depthPoint(photoView,current) : null;
+    if (shown==='coords') renderCoordinates(current);
+    const original=current && photoView && Number.isFinite(current.x) && Number.isFinite(current.y) ? depthPoint(photoView,current) : null;
     const automatic=original ? distance(original.xyz)*(photoFactor??1) : null;
     const corrected=current?.sample ? distance(current.sample.xyz)*(factor??1) : null;
     $('scan-automatic').textContent=photoFactor ? amount(automatic):'—';
@@ -313,13 +381,15 @@ export function bindScanWorkspace() {
       range:'Označte bod. Vzdálenost se počítá od polohy kamery při prvním záběru.',
       length:'Označte dva body pro přímou 3D vzdálenost.',
       area:'Označte alespoň tři body po obvodu jedné rovné plochy.',
-      scale:'Označte dva ověřené body a zadejte jejich skutečnou vzdálenost.'
+      scale:referenceMode==='range'?'Označte jeden ověřený bod a zadejte vzdálenost od výchozí kamery.':
+        'Označte dva ověřené body a zadejte délku úseku.'
     };
     const guide=mode==='area' && selected.length>=16?'Je vybráno 16 vrcholů. Další přidáte po odebrání bodu.':area?.issue==='plane'?'Vybrané body neleží v jedné rovině.':
       area?.issue==='outline'?'Zkontrolujte pořadí bodů po obvodu.':instructions[mode];
     $('scan-hint').textContent=hint || guide+(isDepth && source==='scan'?' Šrafy označují místa bez ověřené hloubky.':'');
     $('scan-undo').disabled=!selected.length && !target;
-    $('scan-apply').disabled=selected.length!==2 || !(readKnown()>0);
+    $('scan-apply').disabled=selected.length!==pointLimit() || !(readKnown()>0);
+    $('scan-apply').textContent=editingReference===null?'Přidat referenci':'Uložit změnu';
     draw();
   }
 
@@ -328,30 +398,88 @@ export function bindScanWorkspace() {
     return Number.isFinite(meters)?meters:0;
   }
 
-  function applyScale(event) {
-    event.preventDefault();
-    const [a,b]=selected;
-    const meters=readKnown();
-    const next=a && b && scanScale(a.sample.xyz,b.sample.xyz,meters);
-    if (!next || Math.hypot((a.x-b.x)*model.width,(a.y-b.y)*model.height)<model.step*3) {
-      hint='Pro měřítko vyberte delší úsek dobře viditelný ve více záběrech.';
-      renderResult();
-      return;
-    }
-    const originalA=photoView && depthPoint(photoView,a), originalB=photoView && depthPoint(photoView,b);
-    photoFactor=scanScale(originalA?.xyz,originalB?.xyz,meters);
-    factor=next;
-    knownMeters=meters;
-    reference=selected.slice();
+  function pointLimit() {
+    return mode==='range' || mode==='scale' && referenceMode==='range' ? 1 : mode==='area' ? 16 : 2;
+  }
+
+  function clearDraft() {
     selected=[];
     target=null;
-    mode='range';
-    hint='';
+    editingReference=null;
+    $('scan-known').value='';
+    $('scan-control').checked=false;
+  }
+
+  function updateReferences() {
+    fit=fitScanReferences(references);
+    ({factor,photoFactor}=fit);
     layers=scanDepthLayers(model,photoView,factor,photoFactor);
+    const rows=references.map(reference=>{
+      const row=document.createElement('div'), label=document.createElement('p'), actions=document.createElement('div');
+      row.className='scan-reference-row';
+      actions.className='scan-row';
+      const residual=factor?(reference.raw*factor-reference.meters)*100:null;
+      const used=!reference.control && fit.accepted.includes(reference.id);
+      label.textContent='R'+reference.id+' · '+(reference.kind==='range'?'od kamery':'úsek')+' · '+formats.format(reference.meters)+' m';
+      const detail=document.createElement('small');
+      detail.textContent=(reference.control?'Kontrola':used?'Použita pro měřítko':'Mimo výpočet')+
+        (residual===null?'':' · odchylka '+(residual>.005?'+':'')+formats.format(Math.abs(residual)<.005?0:residual)+' cm');
+      label.append(document.createElement('br'),detail);
+      const edit=document.createElement('button'), remove=document.createElement('button');
+      edit.type=remove.type='button';
+      edit.textContent='Upravit';
+      remove.textContent='×';
+      edit.setAttribute('aria-label','Upravit referenci R'+reference.id);
+      remove.setAttribute('aria-label','Odebrat referenci R'+reference.id);
+      edit.onclick=()=>{
+        mode='scale';
+        referenceMode=reference.kind;
+        selected=reference.points.slice();
+        editingReference=reference.id;
+        $('scan-known').value=formats.format(reference.meters*100).replace(/[\s\u00a0\u202f]/g,'');
+        $('scan-control').checked=reference.control;
+        hint='';
+        renderResult();
+      };
+      remove.onclick=()=>{
+        references=references.filter(item=>item!==reference);
+        if (editingReference===reference.id) clearDraft();
+        updateReferences();
+      };
+      actions.append(edit,remove);
+      row.append(label,actions);
+      return row;
+    });
+    $('scan-references').replaceChildren(...rows);
     renderResult();
   }
 
-  function addTarget(sample,x,y) {
+  function applyScale(event) {
+    event.preventDefault();
+    if (selected.length!==pointLimit()) return;
+    const [a,b]=selected;
+    const meters=readKnown();
+    const raw=b?distance(a.sample.xyz,b.sample.xyz):distance(a.sample.xyz);
+    const stable=b?raw>.009*bounds.extent:raw>1e-8;
+    if (!(meters>0 && raw>0 && Number.isFinite(meters/raw) && stable)) {
+      hint='Pro měřítko vyberte delší úsek nebo vzdálenější bod.';
+      renderResult();
+      return;
+    }
+    const originalPoint=point=>photoView && Number.isFinite(point.x) && Number.isFinite(point.y)?depthPoint(photoView,point):null;
+    const originalA=originalPoint(a), originalB=b?originalPoint(b):null;
+    const original=originalA?(b?(originalB?distance(originalA.xyz,originalB.xyz):null):distance(originalA.xyz)):null;
+    const duplicate=references.find(entry=>entry.kind===referenceMode && entry.points.length===selected.length &&
+      selected.every(point=>entry.points.some(other=>other.id===point.id)));
+    const id=editingReference??duplicate?.id??nextReference++;
+    const reference={id,kind:referenceMode,points:selected.slice(),meters,raw,original,control:$('scan-control').checked};
+    references=[...references.filter(item=>item.id!==id),reference].sort((a,b)=>a.id-b.id);
+    clearDraft();
+    hint='Reference R'+id+' uložena.';
+    updateReferences();
+  }
+
+  function addTarget(sample,x,y,id) {
     hint='';
     if (!sample) {
       target={x,y};
@@ -360,11 +488,13 @@ export function bindScanWorkspace() {
       renderResult();
       return;
     }
-    const point={x:(sample.x+.5)/model.width,y:(sample.y+.5)/model.height,sample};
+    const point={x:Number.isFinite(sample.x)?(sample.x+.5)/model.width:null,
+      y:Number.isFinite(sample.y)?(sample.y+.5)/model.height:null,sample,
+      id:sample.id??id??sample.y*model.width+sample.x};
     target=point;
-    const limit=mode==='range'?1:mode==='area'?16:2;
+    const limit=pointLimit();
     if (selected.length>=limit && mode!=='area') selected=[];
-    if (selected.length<limit && !selected.some(other=>other.sample===sample)) selected.push(point);
+    if (selected.length<limit && !selected.some(other=>other.id===point.id)) selected.push(point);
     renderResult();
   }
 
@@ -375,13 +505,13 @@ export function bindScanWorkspace() {
       if (u>=0 && u<=1 && v>=0 && v<=1) addTarget(closestScanSample(model,u,v),u,v);
     } else {
       let best,nearest=17;
-      for (const {sample,screen} of projection.rendered) {
+      for (const {sample,screen,id} of projection.rendered) {
         const d=Math.hypot(x-screen[0],y-screen[1]);
         if (d>=nearest) continue;
-        best=sample;
+        best={sample,id};
         nearest=d;
       }
-      if (best) addTarget(best);
+      if (best) addTarget(best.sample,null,null,best.id);
       else {
         hint='Klepněte na viditelný bod mračna.';
         renderResult();
@@ -389,13 +519,33 @@ export function bindScanWorkspace() {
     }
   }
 
+  function changeZoom(next) {
+    zoom=Math.max(.4,Math.min(5,next));
+    draw();
+  }
+
+  function spread() {
+    const [a,b]=pointers.values();
+    return Math.max(3,Math.hypot(a.x-b.x,a.y-b.y));
+  }
+
   canvas.onpointerdown=event=>{
-    if (event.button!==0 || gesture) return;
-    gesture={id:event.pointerId,x:event.clientX,y:event.clientY,angle,pitch};
+    if (event.button!==0 || pointers.size>=2 || shown==='depth' && pointers.size) return;
+    pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    if (pointers.size===2) {
+      pinch={distance:spread(),zoom};
+      gesture=null;
+    } else gesture={id:event.pointerId,x:event.clientX,y:event.clientY,angle,pitch};
     canvas.setPointerCapture(event.pointerId);
   };
   canvas.onpointermove=event=>{
-    if (gesture?.id!==event.pointerId || shown!=='model') return;
+    if (!pointers.has(event.pointerId) || shown==='depth') return;
+    pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    if (pinch && pointers.size===2) {
+      changeZoom(pinch.zoom*spread()/pinch.distance);
+      return;
+    }
+    if (gesture?.id!==event.pointerId) return;
     const dx=event.clientX-gesture.x,dy=event.clientY-gesture.y;
     if (!gesture.moved && Math.hypot(dx,dy)<7) return;
     gesture.moved=true;
@@ -403,13 +553,23 @@ export function bindScanWorkspace() {
     pitch=Math.max(-1.25,Math.min(1.25,gesture.pitch+dy*.008));
     draw();
   };
-  canvas.onpointerup=event=>{
-    if (gesture?.id!==event.pointerId) return;
-    const box=canvas.getBoundingClientRect();
-    if (!gesture.moved && Math.hypot(event.clientX-gesture.x,event.clientY-gesture.y)<9) pick(event.clientX-box.left,event.clientY-box.top);
+  function release(event,select) {
+    if (!pointers.delete(event.pointerId)) return;
+    if (gesture?.id===event.pointerId && select && !gesture.moved &&
+        Math.hypot(event.clientX-gesture.x,event.clientY-gesture.y)<9) {
+      const box=canvas.getBoundingClientRect();
+      pick(event.clientX-box.left,event.clientY-box.top);
+    }
+    if (pointers.size<2) pinch=null;
     gesture=null;
-  };
-  canvas.onpointercancel=canvas.onlostpointercapture=()=>{gesture=null;};
+  }
+  canvas.onpointerup=event=>release(event,true);
+  canvas.onpointercancel=canvas.onlostpointercapture=event=>release(event,false);
+  canvas.addEventListener('wheel',event=>{
+    if (!model || shown==='depth') return;
+    event.preventDefault();
+    changeZoom(zoom*Math.exp(-event.deltaY*.0025));
+  },{passive:false});
   canvas.onkeydown=event=>{
     if (!model || !['ArrowLeft','ArrowUp','ArrowRight','ArrowDown','Enter',' '].includes(event.key)) return;
     event.preventDefault();
@@ -419,7 +579,7 @@ export function bindScanWorkspace() {
     } else {
       const deltaX=(event.key==='ArrowRight')-(event.key==='ArrowLeft');
       const deltaY=(event.key==='ArrowDown')-(event.key==='ArrowUp');
-      if (shown==='model') {
+      if (shown!=='depth') {
         angle+=deltaX*.2;
         pitch=Math.max(-1.25,Math.min(1.25,pitch+deltaY*.15));
         draw();
@@ -443,13 +603,43 @@ export function bindScanWorkspace() {
   });
   scanButtons('mode').forEach(button=>button.onclick=()=>{
     mode=button.dataset.scanMode;
-    if (mode==='scale') {shown='depth';source='scan';}
-    selected=[];
-    target=null;
+    if (mode==='scale') source='scan';
+    clearDraft();
     hint='';
     renderResult();
   });
   scanButtons('turn').forEach(button=>button.onclick=()=>{angle+=Number(button.dataset.scanTurn)*.25;draw();});
+  scanButtons('zoom').forEach(button=>button.onclick=()=>changeZoom(zoom*1.25**Number(button.dataset.scanZoom)));
+  scanButtons('layer').forEach(button=>button.onclick=()=>{
+    layer=button.dataset.scanLayer;
+    renderResult();
+  });
+  scanButtons('axis').forEach(button=>button.onclick=()=>{
+    const axis=Number(button.dataset.scanAxis);
+    if (activeAxes.includes(axis)) {
+      if (activeAxes.length>1) activeAxes=activeAxes.filter(value=>value!==axis);
+    } else activeAxes=[...activeAxes.slice(-1),axis];
+    renderResult();
+  });
+  scanButtons('shift').forEach(input=>input.oninput=()=>{
+    const axis=Number(input.dataset.scanShift);
+    if (!activeAxes.includes(axis)) return;
+    axisOffset[axis]=Number(input.value)*bounds.extent*.55/100;
+    renderResult();
+  });
+  scanButtons('grid').forEach(input=>input.onchange=draw);
+  scanButtons('reference').forEach(button=>button.onclick=()=>{
+    referenceMode=button.dataset.scanReference;
+    clearDraft();
+    hint='';
+    renderResult();
+  });
+  for (const input of [rate,limit]) input.onchange=()=>{
+    const settings=captureSettings();
+    if (!settings) return;
+    try {storage.setItem(settingsKey,JSON.stringify({rate:settings.rate,limit:settings.limit}));} catch {}
+    renderCapture();
+  };
   $('scan-camera').onclick=openCamera;
   $('scan-record').onclick=record;
   $('scan-open').onclick=()=>$('scan-file').click();

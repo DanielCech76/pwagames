@@ -4,7 +4,8 @@ import { contain, distance } from './geometry.mjs';
 const rgb=channels=>'rgb('+channels.map(Math.round).join(',')+')';
 
 export function scanDepthLayers(model,photoView,factor,photoFactor) {
-  const ranges=model.samples.map(sample=>distance(sample.xyz)*(factor??1)).sort((a,b)=>a-b);
+  const imageSamples=model.imageSamples??model.samples;
+  const ranges=(imageSamples.length?imageSamples:model.samples).map(sample=>distance(sample.xyz)*(factor??1)).sort((a,b)=>a-b);
   const near=ranges[Math.floor(ranges.length*.03)], far=ranges[Math.floor((ranges.length-1)*.97)];
   const canvas=document.createElement('canvas');
   canvas.width=model.width;
@@ -20,7 +21,7 @@ export function scanDepthLayers(model,photoView,factor,photoFactor) {
     context.lineTo(x+canvas.height,0);
     context.stroke();
   }
-  for (const sample of model.samples) {
+  for (const sample of imageSamples) {
     context.fillStyle=rgb(depthColor(distance(sample.xyz)*(factor??1),near,far));
     const offset=Math.floor(model.step/2);
     context.fillRect(sample.x-offset,sample.y-offset,model.step,model.step);
@@ -88,7 +89,79 @@ function drawMarkers(ctx,positions,closed) {
   }
 }
 
-export function paintScan(canvas,{image,layers,model,bounds,selected,target,reference,angle,pitch,shown,source,mode,measurement}) {
+export function scanProjection({width,height,origin,extent,zoom,angle,pitch}) {
+  const unit=Math.min(width,height)*.88*zoom/extent;
+  return point=>{
+    const [x,y,z]=point.map((n,i)=>n-origin[i]);
+    const q=x*Math.sin(angle)+z*Math.cos(angle);
+    return [width*.5+(x*Math.cos(angle)-z*Math.sin(angle))*unit,height*.54+(y*Math.cos(pitch)-q*Math.sin(pitch))*unit,
+      q*Math.cos(pitch)+y*Math.sin(pitch)];
+  };
+}
+
+function drawCoordinates(ctx,project,origin,step,grids,front,width,height) {
+  const directions=[0,1,2];
+  if (!front) {
+    grids.forEach((visible,axis)=>{
+      if (!visible) return;
+      const [a,b]=directions.filter(direction=>direction!==axis);
+      ctx.strokeStyle=axis===1?'#8fbdac58':'#6aa59647';
+      ctx.lineWidth=1;
+      for (let i=-5;i<=5;i++) {
+        for (const [parallel,perpendicular] of [[a,b],[b,a]]) {
+          const start=origin.slice(), end=origin.slice();
+          start[perpendicular]+=i*step;
+          end[perpendicular]+=i*step;
+          start[parallel]-=5*step;
+          end[parallel]+=5*step;
+          drawPath(ctx,[project(start),project(end)]);
+        }
+      }
+    });
+    return;
+  }
+  const colors=['#ffc2a4','#c7fa9a','#9de5ff'];
+  const [x,y]=project(origin);
+  directions.forEach(axis=>{
+    const from=origin.slice(), to=origin.slice(), sign=axis===1?-1:1;
+    from[axis]-=sign*step;
+    to[axis]+=sign*4*step;
+    ctx.strokeStyle=colors[axis];
+    ctx.lineWidth=1.6;
+    ctx.setLineDash([3,4]);
+    drawPath(ctx,[project(from),[x,y]]);
+    ctx.setLineDash([]);
+    const [u,v]=project(to);
+    drawPath(ctx,[[x,y],[u,v]]);
+    ctx.font='700 13px system-ui';
+    ctx.fillStyle=colors[axis];
+    ctx.fillText('XYZ'[axis],Math.max(14,Math.min(width-14,u)),Math.max(13,Math.min(height-13,v-7)));
+  });
+  ctx.fillStyle='#edffdb';
+  ctx.beginPath();
+  ctx.arc(x,y,5,0,Math.PI*2);
+  ctx.fill();
+  ctx.font='700 13px system-ui';
+  ctx.fillText('O',x-11,y-11);
+}
+
+function drawMesh(ctx,faces,screenPoints,points) {
+  const skip=Math.max(1,Math.ceil(faces.length/30000));
+  const order=faces.filter((_,index)=>index%skip===0).map(triangle=>{
+    const projected=triangle.map(index=>screenPoints[index]);
+    return {triangle,projected,depth:projected.reduce((sum,p)=>sum+p[2],0)};
+  }).sort((a,b)=>b.depth-a.depth);
+  ctx.lineWidth=.55;
+  ctx.strokeStyle='#b8dcc059';
+  for (const {triangle,projected} of order) {
+    const tone=triangle.reduce((sum,i)=>sum+points[i].tone,0)/3;
+    const shade=Math.round(tone*.38+61);
+    ctx.fillStyle='rgb('+shade+','+(shade+64)+','+(shade+44)+')';
+    drawPath(ctx,projected,true);
+  }
+}
+
+export function paintScan(canvas,{image,layers,model,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,shown,source,mode,measurement}) {
   const w=canvas.clientWidth,h=canvas.clientHeight;
   if (!w || !h || !model) return null;
   const dpr=Math.min(2,window.devicePixelRatio || 1);
@@ -111,37 +184,52 @@ export function paintScan(canvas,{image,layers,model,bounds,selected,target,refe
       ctx.globalAlpha=1;
     }
     const map=point=>[x+point.x*fit.width,y+point.y*fit.height];
-    if (reference) {
-      ctx.strokeStyle='#e9efcb';
-      ctx.setLineDash([4,3]);
-      drawPath(ctx,reference.map(map));
-      ctx.setLineDash([]);
+    ctx.strokeStyle='#e9efcb';
+    ctx.setLineDash([4,3]);
+    for (const reference of references) {
+      if (!reference.points.every(point=>Number.isFinite(point.x) && Number.isFinite(point.y))) continue;
+      const marks=reference.points.map(map);
+      if (marks.length>1) drawPath(ctx,marks);
+      else {
+        const [u,v]=marks[0];
+        ctx.strokeRect(u-4,v-4,8,8);
+      }
     }
-    const markers=selected.length ? selected : target ? [target] : [];
+    ctx.setLineDash([]);
+    const markers=(selected.length ? selected : target ? [target] : []).filter(point=>Number.isFinite(point.x) && Number.isFinite(point.y));
     const vertices=markers.map(map);
     drawMarkers(ctx,vertices,mode==='area');
     if (mode!=='scale' && (source==='scan' || mode!=='range')) showMeasurement(ctx,vertices,measurement,w,h);
     return {image:{x,y,width:fit.width,height:fit.height}};
   }
-  const unit=Math.min(w,h)*.82/bounds.extent;
-  const project=(point)=>{
-    const [x,y,z]=point.map((n,i)=>n-bounds.center[i]);
-    const q=x*Math.sin(angle)+z*Math.cos(angle);
-    return [w*.5+(x*Math.cos(angle)-z*Math.sin(angle))*unit,h*.49+(y*Math.cos(pitch)+q*Math.sin(pitch))*unit,
-      q*Math.cos(pitch)-y*Math.sin(pitch)];
-  };
-  const rendered=model.samples.map(sample=>({sample,screen:project(sample.xyz)})).sort((a,b)=>b.screen[2]-a.screen[2]);
-  for (const {sample,screen:[x,y]} of rendered) {
+  const project=scanProjection({width:w,height:h,origin,extent:bounds.extent,zoom,angle,pitch});
+  const screenPoints=model.samples.map(sample=>project(sample.xyz));
+  if (shown==='coords') drawCoordinates(ctx,project,origin,step,grids,false,w,h);
+  const rendered=model.samples.map((sample,index)=>({sample,screen:screenPoints[index],id:index}));
+  const faces=layer==='mesh'?model.triangles??[]:[];
+  const covered=new Set(faces.flat());
+  rendered.sort((a,b)=>b.screen[2]-a.screen[2]);
+  ctx.globalAlpha=faces.length?.5:1;
+  for (const {sample,screen:[x,y],id} of rendered) {
+    if (covered.has(id)) continue;
     const shade=Math.round(sample.tone*.39+75);
     ctx.fillStyle='rgb('+shade+','+(shade+54)+','+(shade+33)+')';
     ctx.fillRect(x-1,y-1,2.5,2.5);
   }
-  if (reference?.every(point=>point.sample)) {
-    ctx.strokeStyle='#eef4db';
-    ctx.setLineDash([4,3]);
-    drawPath(ctx,reference.map(point=>project(point.sample.xyz)));
-    ctx.setLineDash([]);
+  ctx.globalAlpha=1;
+  if (faces.length) drawMesh(ctx,faces,screenPoints,model.samples);
+  if (shown==='coords') drawCoordinates(ctx,project,origin,step,grids,true,w,h);
+  ctx.setLineDash([4,3]);
+  ctx.strokeStyle='#eef4db';
+  for (const reference of references) {
+    const marks=reference.points.map(point=>project(point.sample.xyz));
+    if (marks.length>1) drawPath(ctx,marks);
+    else {
+      const [u,v]=marks[0];
+      ctx.strokeRect(u-3,v-3,6,6);
+    }
   }
+  ctx.setLineDash([]);
   const vertices=points.map(point=>project(point.sample.xyz));
   if (mode==='range' && points.length) {
     ctx.strokeStyle='#b7fa43a0';

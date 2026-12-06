@@ -1,6 +1,7 @@
 import { MODEL, RUNTIME_VERSION } from './depth-config.mjs';
 import { checkedInference } from './camera-model.mjs';
 import { reconstructScan } from './scan-geometry.mjs';
+import { createScanFusion, scanWindows } from './scan-fusion.mjs';
 
 const CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@' + RUNTIME_VERSION + '/dist/';
 const CACHE = 'vizualni-metr-da3-v1';
@@ -148,19 +149,30 @@ self.onmessage = async ({ data: { frames, scan } }) => {
     if (!session) await openSession();
     const preparation = performance.now() - start;
     progress('Počítám hloubku prvního snímku…');
-    report('single', await analyze(frames.slice(0, 1)), preparation);
+    try {
+      report('single', await analyze(frames.slice(0, 1)), preparation);
+    } catch (error) {
+      if (!scan) throw error;
+      progress('Odhad z prvního snímku není dostupný. Pokračuji výpočtem 3D skenu.');
+    }
     if (scan) {
-      progress('Počítám polohy kamery z klíčových záběrů…');
-      const geometry = await analyze(frames);
-      progress('Ověřuji hloubku triangulací…', 0);
-      let reported = -1;
-      const model = reconstructScan(geometry.views, fraction => {
-        const portion = Math.floor(fraction*10);
-        if (portion === reported) return;
-        reported = portion;
-        progress('Ověřuji hloubku triangulací…', portion/10);
-      });
-      self.postMessage({ type: 'scan', model });
+      const windows = scanWindows(frames.length);
+      const fusion = createScanFusion();
+      for (const [index, [first,last]] of windows.entries()) {
+        const label = 'Skupina ' + (index + 1) + '/' + windows.length;
+        progress(label + ' · hledám polohy kamery…', index/windows.length);
+        try {
+          const geometry = await analyze(frames.slice(first,last));
+          fusion.add(first,geometry.views,reconstructScan,()=>{
+            progress(label + ' · ověřuji a spojuji body…', (index+.5)/windows.length);
+          });
+        } catch (error) {
+          if (windows.length===1) throw error;
+          fusion.add(first,[],reconstructScan);
+          progress(label + ' · nepodařilo se spojit…', (index+1)/windows.length);
+        }
+      }
+      self.postMessage({ type: 'scan', model: fusion.finish() });
     } else if (frames.length === 3) {
       progress('Porovnávám tři záběry…');
       report('series', await analyze(frames));
