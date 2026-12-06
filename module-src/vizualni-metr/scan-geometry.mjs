@@ -1,3 +1,4 @@
+import { sensorOrientationCandidates } from './scan-sensors.mjs';
 import { validIntrinsics } from './camera-model.mjs';
 import { cameraCenter, distance, project, ray, toCamera, toWorldDirection, triangulate } from './geometry.mjs';
 
@@ -204,6 +205,60 @@ function refineScanPose(first,target) {
   }
   const improved=current.filter(r=>Math.abs(r)<1.9).length>=Math.max(18,pairs.length*.65);
   return improved && error(current,params)<start*.85 ? updated(params) : target;
+}
+
+function residualSummary(setup,pairs) {
+  const values=pairs.map(({reference,x,y})=>{
+    const line=epipolarLine(setup,reference);
+    return line?Math.abs(line[0]*x+line[1]*y+line[2]):Infinity;
+  }).sort((a,b)=>a-b);
+  return {median:values[Math.floor(values.length*.5)], upper:values[Math.floor(values.length*.8)]};
+}
+
+export function aidScanViews(views) {
+  const anchor=views.find(view=>(view.sensor?.orientation || view.sensor?.gyro) && usablePose(view));
+  if (!anchor) return views;
+  const from={view:anchor,center:cameraCenter(anchor)};
+  let sourceDescriptors;
+  return views.map(view=>{
+    if (view===anchor || !view.sensor || !usablePose(view)) return view;
+    const candidates=sensorOrientationCandidates(anchor.sensor,view.sensor,anchor.extrinsics);
+    if (!candidates.length) return view;
+    const center=cameraCenter(view);
+    const initial=matchingSetup(from,{view,center});
+    if (initial.baseline<1e-8) return view;
+    const tracked=new Map(view.tracks?.map(track=>[track.id,track]));
+    const pairs=(anchor.tracks??[]).flatMap(reference=>{
+      const hit=tracked.get(reference.id);
+      return hit?[{reference,x:hit.x*view.width,y:hit.y*view.height}]:[];
+    });
+    if (pairs.length<16) {
+      sourceDescriptors??=describe(anchor);
+      const full=matchingSetup(sourceDescriptors,describe(view));
+      for (let y=12;y<anchor.height-12;y+=18) for (let x=12;x<anchor.width-12;x+=18) {
+        const hit=matchAlongLine(full,x,y,5);
+        if (hit) pairs.push({reference:normalized(anchor,{x,y}),x:hit.x+.5,y:hit.y+.5});
+      }
+    }
+    const spread=key=>Math.max(...pairs.map(pair=>pair[key]))-Math.min(...pairs.map(pair=>pair[key]));
+    if (pairs.length<16 || spread('x')<view.width*.30 || spread('y')<view.height*.27) return view;
+    const before=residualSummary(initial,pairs);
+    const rotation=[0,4,8].flatMap(index=>Array.from(view.extrinsics.slice(index,index+3)));
+    let best=null;
+    for (const candidate of candidates) {
+      const correction=Math.hypot(...candidate.rotation.map((n,i)=>n-rotation[i]));
+      if (correction>.4) continue;
+      const rows=[0,3,6].map(index=>candidate.rotation.slice(index,index+3));
+      const extrinsics=rows.flatMap(row=>[...row,-dot(row,center)]);
+      const result={...view,extrinsics};
+      const after=residualSummary(matchingSetup(from,{view:result,center}),pairs);
+      if (after.upper>Math.min(3,before.upper+.15) || after.median+.10>=before.median ||
+          best && after.median>=best.after.median) continue;
+      best={result,after,candidate};
+    }
+    return best?{...best.result,sensorRotation:{source:best.candidate.source,screenMountDegrees:best.candidate.mountAngle,
+      matches:pairs.length,medianErrorBeforePx:before.median,medianErrorAfterPx:best.after.median}}:view;
+  });
 }
 
 export function reconstructScan(views,onProgress=()=>{}) {

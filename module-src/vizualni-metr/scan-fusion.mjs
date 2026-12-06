@@ -31,7 +31,8 @@ function transformView(view, transform) {
   const center=transform.point(cameraCenter(view));
   const rows=viewRotation(view).map(row=>rotate(transform.rotation,row));
   return {extrinsics:rows.flatMap(row=>[...row,-dot(row,center)]),position:center,
-    intrinsics:Array.from(view.intrinsics??[]),width:view.width,height:view.height};
+    intrinsics:Array.from(view.intrinsics??[]),width:view.width,height:view.height,
+    ...(view.sensorRotation?{sensorRotation:view.sensorRotation}:{})};
 }
 
 function usable(view) {

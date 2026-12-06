@@ -763,3 +763,84 @@ test('scan fusion removes isolated points and preserves surviving observation ID
   assert.ok(model.poses.every(pose=>pose.verified));
   assert.ok(Math.abs(model.poses[2].position[0]-.30)<1e-8);
 });
+
+test('scan sensors synchronize raw readings, detect shake and bound relative gyro use', async () => {
+  const {createScanSensors,isSensorShake,sensorOrientationCandidates}=await import('../module-src/vizualni-metr/scan-sensors.mjs');
+  const host=new EventTarget();
+  host.screen={orientation:{angle:0}};
+  host.DeviceOrientationEvent={requestPermission:async()=>'denied'};
+  host.DeviceMotionEvent={requestPermission:async()=>'granted'};
+  let now=1000;
+  const sensors=createScanSensors(host,()=>now);
+  const emit=(type,data)=>{
+    const event=Object.assign(new Event(type),data);
+    Object.defineProperty(event,'timeStamp',{value:now});
+    host.dispatchEvent(event);
+  };
+  await sensors.start();
+  emit('deviceorientation',{alpha:0,beta:0,gamma:0});
+  const motion={rotationRate:{alpha:180,beta:0,gamma:0},acceleration:{x:9,y:0,z:0},
+    accelerationIncludingGravity:{x:9,y:0,z:9.8},interval:100};
+  emit('devicemotion',motion);
+  const first=sensors.sample(now);
+  assert.equal(first.orientationIndex,null);
+  assert.ok(isSensorShake(first));
+  now+=100;
+  emit('devicemotion',motion);
+  const second=sensors.sample(now);
+  const [prior]=sensorOrientationCandidates(first,second,view().extrinsics);
+  assert.equal(prior.source,'gyroscope');
+  close(prior.rotation[1],-Math.sin(Math.PI/10));
+  assert.equal(second.motionIndex,1);
+  assert.equal(sensors.sample(now+201),null);
+  const data=sensors.snapshot(1010);
+  assert.deepEqual(data.permissions,{orientation:'denied',motion:'granted'});
+  assert.deepEqual(data.orientation,[]);
+  assert.deepEqual(data.motion.map(entry=>entry.timeMs),[-10,90]);
+  assert.deepEqual(data.motion[0].includingGravity,[9,0,9.8]);
+  sensors.stop();
+  now+=50;
+  emit('devicemotion',motion);
+  assert.equal(sensors.snapshot(1010).motion.length,2);
+  await sensors.start();
+  emit('devicemotion',motion);
+  assert.deepEqual(sensorOrientationCandidates(second,sensors.sample(now),view().extrinsics),[]);
+});
+
+test('scan uses a verified sensor rotation while retaining the visually estimated camera position', async () => {
+  const {aidScanViews}=await import('../module-src/vizualni-metr/scan-geometry.mjs');
+  const {cameraCenter}=await import('../module-src/vizualni-metr/geometry.mjs');
+  const width=320,height=240;
+  const intrinsics=[220,0,160,0,220,120,0,0,1];
+  const points=[-1.6,-.8,0,.8,1.6].flatMap(x=>[-1.2,-.6,0,.6,1.2].map(y=>[x,y,4+x*y*.1]));
+  const tracks=offset=>points.map(([x,y,z],id)=>({id,x:(160+220*(x-offset)/z)/width,y:(120+220*y/z)/height}));
+  const sensor={screenAngle:0,orientation:[1,0,0,0,1,0,0,0,1],absolute:false};
+  const reference={width,height,intrinsics,gray:new Uint8Array(width*height),extrinsics:view().extrinsics,tracks:tracks(0),sensor};
+  const c=Math.cos(.055),s=Math.sin(.055);
+  const target={...reference,extrinsics:[c,-s,0,-.5*c,s,c,0,-.5*s,0,0,1,0],tracks:tracks(.5)};
+  const [,refined]=aidScanViews([reference,target]);
+  assert.equal(refined.sensorRotation.source,'deviceorientation');
+  assert.ok(refined.sensorRotation.medianErrorBeforePx>1);
+  assert.ok(refined.sensorRotation.medianErrorAfterPx<1e-8);
+  cameraCenter(refined).forEach((value,i)=>close(value,cameraCenter(target)[i]));
+  const wrong={...target,sensor:{...sensor,orientation:[-1,0,0,0,-1,0,0,0,1]}};
+  assert.equal(aidScanViews([reference,wrong])[1],wrong);
+});
+
+test('scan ZIP links each camera frame to its original sensor readings and records applied rotation corrections', async () => {
+  const {scanExportEntries}=await import('../module-src/vizualni-metr/scan-export.mjs');
+  const image={width:4,height:3,toBlob:resolve=>resolve(new Blob(['test']))};
+  const sensor={orientationIndex:0,motionIndex:0,screenAngle:90};
+  const pose={position:[0,0,0],extrinsics:view().extrinsics,sensorRotation:{source:'gyroscope'}};
+  const raw={orientation:[{timeMs:-4,angles:[12,50,-2]}],motion:[{timeMs:-1,rate:[0,0,0]}]};
+  const entries=await scanExportEntries({
+    sequence:[{index:0,timeMs:0,source:'camera',image,decision:'accept',geometryIndex:0,sensor}],
+    poses:new Map([[0,pose]]),observations:new Map(),references:[],sensors:raw
+  });
+  const read=name=>JSON.parse(new TextDecoder().decode(entries[name]));
+  const manifest=read('prulet.json');
+  assert.equal(manifest.sensorTelemetry,'senzory.json');
+  assert.deepEqual(manifest.frames[0].sensor,sensor);
+  assert.deepEqual(manifest.frames[0].pose.sensorRotation,pose.sensorRotation);
+  assert.deepEqual(read(manifest.sensorTelemetry).motion,raw.motion);
+});

@@ -374,7 +374,7 @@ body:has(#scale-controls:not([hidden])) #scale-controls { padding-top: .55rem; }
 
 .scan-live-stage { position: relative; }
 #scan-live-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-#scan-tracking-status, #scan-live-geometry, #scan-pose-status { color: var(--muted); font-size: .86rem; }
+#scan-tracking-status, #scan-live-geometry, #scan-sensors-status, #scan-pose-status { color: var(--muted); font-size: .86rem; }
 #scan-live-geometry:empty, #scan-tracking-status:empty { display: none; }
 #scan-timeline { display: block; width: 100%; min-height: 36px; accent-color: var(--lime); margin: 0; }
 #scan-time { font-variant-numeric: tabular-nums; color: var(--lime); }

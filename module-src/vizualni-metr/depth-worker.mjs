@@ -1,6 +1,6 @@
 import { MODEL, RUNTIME_VERSION } from './depth-config.mjs';
 import { checkedInference } from './camera-model.mjs';
-import { reconstructScan } from './scan-geometry.mjs';
+import { aidScanViews, reconstructScan } from './scan-geometry.mjs';
 import { createScanFusion } from './scan-fusion.mjs';
 
 const CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@' + RUNTIME_VERSION + '/dist/';
@@ -107,7 +107,7 @@ async function analyze(frames) {
     const output = await session.run({ pixel_values: input }, ['predicted_depth', 'intrinsics', 'extrinsics']);
     try {
       return grays.map((gray, i) => ({
-        width, height, gray, tracks:frames[i].tracks,
+        width, height, gray, tracks:frames[i].tracks, sensor:frames[i].sensor,
         depth: output.predicted_depth.data.slice(i * size, (i + 1) * size),
         intrinsics: output.intrinsics.data.slice(i * 9, (i + 1) * 9),
         extrinsics: output.extrinsics.data.slice(i * 12, (i + 1) * 12)
@@ -190,7 +190,7 @@ async function scanMessage(data) {
   try {
     progress('Odhaduji změny polohy a natočení kamery…');
     const geometry=await analyze(frames);
-    streaming.fusion.add(start,geometry.views,reconstructScan,()=>progress('Ověřuji společné body a čistím mračno…'));
+    streaming.fusion.add(start,aidScanViews(geometry.views),reconstructScan,()=>progress('Ověřuji společné body a čistím mračno…'));
   } catch (error) {
     issue=error.message;
     streaming.fusion.add(start,[],reconstructScan);

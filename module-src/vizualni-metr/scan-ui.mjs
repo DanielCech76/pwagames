@@ -4,11 +4,13 @@ import { decodedFrame, frameQuality, grabScanFrame, scanFrameChange, scanCapture
 import { closestScanSample, fitScanReferences, scanArea, scanCoordinates } from './scan-measure.mjs';
 import { paintScan, scanBounds, scanDepthLayers } from './scan-display.mjs';
 import { paintScanFrame, projectScanPoints, scanFrameAt } from './scan-replay.mjs';
+import { createScanSensors, isSensorShake } from './scan-sensors.mjs';
 import { scanExportEntries } from './scan-export.mjs';
 
 const formats = new Intl.NumberFormat('cs-CZ',{maximumFractionDigits:2});
 const amount = (value,unit='m') => Number.isFinite(value) ? '≈ '+formats.format(value)+' '+unit : '—';
 const issues = {
+  shake:'Záběr při otřesu byl vynechán z rekonstrukce. Zpomalte pohyb.',
   detail:'Namiřte na plochy s detaily a držte telefon klidněji.',
   overlap:'Zpomalte a udržte stejnou část scény v záběru.',
   orientation:'Telefon během průjezdu nepřeklápějte mezi výškou a šířkou.',
@@ -18,7 +20,8 @@ const issues = {
 export function bindScanWorkspace() {
   const $=id=>document.getElementById(id);
   const root=$('scan-workspace'), video=$('scan-video'), canvas=$('scan-canvas');
-  const rate=$('scan-rate'), limit=$('scan-limit');
+  const rate=$('scan-rate'), limit=$('scan-limit'), sensorsEnabled=$('scan-use-sensors');
+  const sensors=createScanSensors();
   const storage=window.ArcadeHost?.storage??window.localStorage;
   const settingsKey='scan-capture-settings-v1';
   const captureSettings=()=>scanCaptureSettings(Number(rate.value),Number(limit.value));
@@ -27,6 +30,7 @@ export function bindScanWorkspace() {
     if (saved && scanCaptureSettings(saved.rate,saved.limit)) {
       rate.value=saved.rate;
       limit.value=saved.limit;
+      sensorsEnabled.checked=saved.sensors!==false;
     }
   } catch {
     // Default settings remain available without persistent storage.
@@ -73,7 +77,7 @@ export function bindScanWorkspace() {
     $('scan-finish').disabled=Boolean(finishing || importJob);
     visible('scan-reset',Boolean(sampled || captureTimer || stream || opening || worker || importJob));
     visible('scan-capture-progress',Boolean(sampled || captureTimer));
-    rate.disabled=limit.disabled=Boolean(sampled || captureTimer || importJob || worker);
+    rate.disabled=limit.disabled=sensorsEnabled.disabled=Boolean(sampled || captureTimer || importJob || worker);
     $('scan-count').textContent=sampled+' / '+max+' snímků · '+frames.length+' se změnou pohledu';
     $('scan-coverage').max=max;
     $('scan-coverage').value=sampled;
@@ -88,6 +92,7 @@ export function bindScanWorkspace() {
 
   function closeCamera() {
     stopCapture();
+    sensors.stop();
     generation++;
     opening=false;
     stream?.getTracks().forEach(track=>track.stop());
@@ -108,6 +113,7 @@ export function bindScanWorkspace() {
     importJob=null;
     stopWorker();
     closeCamera();
+    sensors.reset();
     frames=[];
     sequence=[];
     sampled=0;
@@ -125,6 +131,7 @@ export function bindScanWorkspace() {
     replayIndex=0;
     replayMode='mixed';
     $('scan-tracking-status').textContent='';
+    $('scan-sensors-status').textContent='';
     $('scan-live-geometry').textContent='';
     previous=model=bounds=layers=photoView=factor=photoFactor=target=null;
     references=[];fit=null;editingReference=null;nextReference=1;referenceMode='segment';
@@ -183,11 +190,13 @@ export function bindScanWorkspace() {
   function acceptFrame(input,time,source) {
     if (!input.videoWidth || !input.videoHeight || input.readyState<2) return;
     const candidate=frameQuality(input);
-    const decision=scanFrameChange(previous,candidate);
+    const sensor=source==='camera' && sensorsEnabled.checked?sensors.sample(time):null;
+    const visualDecision=scanFrameChange(previous,candidate);
+    const decision=visualDecision==='accept' && isSensorShake(sensor)?'shake':visualDecision;
     firstTime??=time;
     const timeMs=Math.max((sequence.at(-1)?.timeMs??-1)+1,Math.round(time-firstTime));
     const image=grabScanFrame(input);
-    const record={index:sequence.length,image,timeMs,source,decision,geometryIndex:null};
+    const record={index:sequence.length,image,timeMs,source,decision,geometryIndex:null,sensor};
     sequence.push(record);
     sampled=sequence.length;
     trackInBackground(record);
@@ -244,10 +253,15 @@ export function bindScanWorkspace() {
     const settings=captureSettings();
     if (!settings) {rate.reportValidity();limit.reportValidity();return;}
     captureTime=-1;
+    if (sensorsEnabled.checked) void sensors.start();
     const take=()=>{
       if (video.currentTime===captureTime) return;
       captureTime=video.currentTime;
       const decision=acceptFrame(video,performance.now(),'camera');
+      const sensor=sequence.at(-1)?.sensor;
+      $('scan-sensors-status').textContent=!sensorsEnabled.checked?'Senzory jsou vypnuté.':
+        sensor?'Senzory · '+(sensor.orientation?'orientace':sensor.gyro?'gyroskop':'zrychlení'):
+        sensors.active?'Čekám na údaje ze senzorů.':'Senzory zatím nedodávají data. Snímání obrazu pokračuje.';
       if (sampled>=settings.limit) {
         closeCamera();
         status(frames.length>=3?'Dosažen limit snímků. Záběry jsou připravené k vyhodnocení.':
@@ -327,8 +341,10 @@ export function bindScanWorkspace() {
       model=null;
     }
     const verified=[...poses.values()].filter(pose=>pose.verified).length;
+    const aided=[...poses.values()].filter(pose=>pose.verified && pose.sensorRotation).length;
     status(model?formats.format(model.samples.length)+' bodů · '+formats.format(model.pruned??0)+
       ' odfiltrovaných · '+verified+' ověřených poloh kamery z '+sequence.length+' záběrů.'+
+      (aided?' Senzory zpřesnily natočení v '+aided+(aided===1?' záběru.':' záběrech.'):'')+
       (model.skipped?' Nepřipojené skupiny: '+model.skipped+'.':''):
       'Pro 3D mračno je příliš málo potvrzených bodů. Průlet a diagnostický export jsou dostupné.');
     const firstLocated=sequence.findIndex(record=>poses.get(record.geometryIndex)?.verified);
@@ -410,7 +426,7 @@ export function bindScanWorkspace() {
     return images.map((image,index)=>{
       context.drawImage(image,0,0,width,height);
       const record=sequence.find(frame=>frame.geometryIndex===start+index);
-      return {width,height,data:context.getImageData(0,0,width,height).data,tracks:record?.track?.points};
+      return {width,height,data:context.getImageData(0,0,width,height).data,tracks:record?.track?.points,sensor:record?.sensor};
     });
   }
 
@@ -848,10 +864,10 @@ export function bindScanWorkspace() {
     hint='';
     renderResult();
   });
-  for (const input of [rate,limit]) input.onchange=()=>{
+  for (const input of [rate,limit,sensorsEnabled]) input.onchange=()=>{
     const settings=captureSettings();
     if (!settings) return;
-    try {storage.setItem(settingsKey,JSON.stringify({rate:settings.rate,limit:settings.limit}));} catch {}
+    try {storage.setItem(settingsKey,JSON.stringify({rate:settings.rate,limit:settings.limit,sensors:sensorsEnabled.checked}));} catch {}
     renderCapture();
   };
   scanButtons('replay').forEach(button=>button.onclick=()=>{
@@ -889,7 +905,8 @@ export function bindScanWorkspace() {
   new ResizeObserver(drawLive).observe(video);
   reset();
   return {reset,canExport,entries:note=>scanExportEntries({sequence:sequence.slice(),model,poses,observations,
-    references,factor,settings:captureSettings(),note}),pause:()=>{
+    references,factor,settings:{...captureSettings(),sensors:sensorsEnabled.checked},
+    sensors:sensors.snapshot(firstTime),note}),pause:()=>{
     pauseReplay();
     if (!stream && !opening) return;
     closeCamera();

@@ -54,6 +54,7 @@
           <label for="scan-rate">Frekvence (snímků/s)<input id="scan-rate" type="number" min="0.5" max="5" step="0.5" value="2"></label>
           <label for="scan-limit">Max. snímků<input id="scan-limit" type="number" min="3" max="50" step="1" value="50"></label>
         </div>
+        <label class="scan-check"><input id="scan-use-sensors" type="checkbox" checked> Využít senzory telefonu při snímání kamerou</label>
         <div class="actions">
           <button id="scan-camera" type="button" class="primary">Zapnout kameru</button>
           <button id="scan-open" type="button">Vybrat video</button>
@@ -65,7 +66,7 @@
         <div id="scan-capture-progress" hidden>
           <p id="scan-count"></p>
           <label class="scan-check"><input id="scan-live-points" type="checkbox" checked> Sledované body ve snímku</label>
-          <p id="scan-tracking-status"></p><p id="scan-live-geometry"></p>
+          <p id="scan-tracking-status"></p><p id="scan-live-geometry"></p><p id="scan-sensors-status"></p>
           <progress id="scan-coverage" max="50" value="0" aria-label="Zachycené záběry"></progress>
         </div>
       </div>
