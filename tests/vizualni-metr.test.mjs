@@ -989,3 +989,15 @@ test('scan preview draws points when its face budget omits the corresponding tri
     else globalThis.window=previousWindow;
   }
 });
+
+test('scan recovery runs for lost pose coverage and cannot replace a healthier reconstruction',async()=>{
+  const {preferRecoveredScan,shouldRecoverScan}=await import('../module-src/vizualni-metr/scan-recovery.mjs');
+  const model=(points,poses)=>({samples:new Array(points),poses:Array.from({length:poses},()=>({verified:true}))});
+  assert.equal(shouldRecoverScan(model(8,1),16),true);
+  assert.equal(shouldRecoverScan(model(920,3),16),true);
+  assert.equal(shouldRecoverScan(model(920,12),16),false);
+  assert.equal(preferRecoveredScan(model(8,1),model(450,15)),true);
+  assert.equal(preferRecoveredScan(model(920,12),model(450,9)),false);
+  assert.equal(preferRecoveredScan(model(920,12),model(450,14)),false);
+  assert.equal(preferRecoveredScan(null,model(50,2)),false);
+});

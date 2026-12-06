@@ -8,6 +8,7 @@ import { closestScanSample, fitScanReferences, scanArea, scanCoordinates } from 
 import { paintScan, scanBounds, scanDepthLayers } from './scan-display.mjs';
 import { paintScanFrame, projectScanPoints, scanFrameAt } from './scan-replay.mjs';
 import { createScanSensors, isSensorShake } from './scan-sensors.mjs';
+import { preferRecoveredScan, shouldRecoverScan } from './scan-recovery.mjs';
 import { createScanStore, restoreScanImage, storeScanImage } from './scan-store.mjs';
 import { scanExportEntries } from './scan-export.mjs';
 
@@ -45,7 +46,7 @@ export function bindScanWorkspace() {
   let sampled=0, sequence=[], trackWorker, firstTime, lastTrackIndex=-1, restoredTrackCount=0;
   let ready=false, working=false, finishing=false, finished=false, nextWindow=0, sentUntil=0, pipelineError='';
   let poses=new Map(), observations=new Map(), projectionCache=new Map();
-  let replayIndex=0, replayMode='mixed', playRequest=0;
+  let replayIndex=0, replayMode='mixed', playRequest=0, recoveryTried=false;
   let frames=[], model, bounds, layers, photoView, factor, photoFactor, target;
   let references=[], nextReference=1, editingReference=null, referenceMode='segment', fit;
   let activeAxes=[0,2], axisOffset=[0,0,0], zoom=1, layer='mesh';
@@ -347,6 +348,7 @@ export function bindScanWorkspace() {
     importJob?.abort();
     importJob=null;
     stopWorker();
+    recoveryTried=false;
     closeCamera();
     sensors.reset();
     stopSensorTest();
@@ -597,6 +599,7 @@ export function bindScanWorkspace() {
       layers=scanDepthLayers(model,photoView);
       layer=model.triangles?.length?'surface':'points';
       observations=new Map(result.observations?.map(entry=>[entry.index,entry.points]));
+      if (result.method==='akaze') poses.clear();
       retainPoses(result.poses);
     } else {
       shown='replay';
@@ -606,7 +609,7 @@ export function bindScanWorkspace() {
     showSensorUsage();
     status(model?formats.format(model.samples.length)+' bodů · '+formats.format(model.pruned??0)+
       ' odfiltrovaných · '+verified+' ověřených poloh kamery z '+sequence.length+' záběrů.'+
-      (model.skipped?' Nepřipojené skupiny: '+model.skipped+'.':''):
+      (model.method==='akaze'?' Polohy byly obnoveny porovnáním snímků.':model.skipped?' Nepřipojené skupiny: '+model.skipped+'.':''):
       'Pro 3D mračno je příliš málo potvrzených bodů. Průlet a diagnostický export jsou dostupné.');
     const firstLocated=sequence.findIndex(record=>poses.get(record.geometryIndex)?.verified);
     replayIndex=Math.max(0,firstLocated);
@@ -624,8 +627,12 @@ export function bindScanWorkspace() {
     pipelineError=message;
     stopWorker();
     if (finishing) {
-      completeScan(null);
-      status(message+' Průlet a diagnostický export jsou dostupné.');
+      if (!recoveryTried && shouldRecoverScan(null,frames.length)) {
+        recoverGeometry(null);
+      } else {
+        completeScan(null);
+        status(message+' Průlet a diagnostický export jsou dostupné.');
+      }
     } else {
       $('scan-live-geometry').textContent=message;
       renderCapture();
@@ -669,7 +676,8 @@ export function bindScanWorkspace() {
           pumpScan();
         } else if (data.type==='scan') {
           stopWorker();
-          completeScan(data.model);
+          if (!recoveryTried && shouldRecoverScan(data.model,frames.length)) recoverGeometry(data.model);
+          else completeScan(data.model);
         } else if (data.type==='error') {
           const reason=typeof data.message==='string' && data.message.length<280?' '+data.message:'';
           pipelineFailed('Sken se nepodařilo spočítat.'+reason);
@@ -680,6 +688,62 @@ export function bindScanWorkspace() {
     } catch {
       pipelineFailed('Výpočet poloh kamery se nepodařilo spustit.');
     }
+  }
+
+  function recoverGeometry(previous) {
+    if (worker || frames.length<3) return;
+    recoveryTried=true;
+    finished=false;
+    finishing=true;
+    saveScan();
+    status('Zkouším spojit záběry podle shod v obraze…',true);
+    renderCapture();
+
+    let current;
+    const finish=(recovered,failed=false)=>{
+      if (current && worker!==current) return;
+      stopWorker();
+      if (preferRecoveredScan(previous,recovered)) {
+        if (recovered.referenceIndex!==(previous?.referenceIndex??0)) {
+          stopPhotoEstimate();
+          photoView=null;
+        }
+        pipelineError='';
+        clearDraft();
+        completeScan(recovered);
+      } else {
+        completeScan(previous);
+        if (failed || !previous) status('Záběry se nepodařilo spolehlivě spojit. Průlet a diagnostický export jsou dostupné.');
+      }
+    };
+    try {
+      current=worker=new Worker(new URL('./scan-recovery-worker.js',import.meta.url));
+      current.onerror=()=>finish(null,true);
+      const schedule=()=>{
+        clearTimeout(watchdog);
+        watchdog=setTimeout(()=>finish(null,true),90000);
+      };
+      current.onmessage=({data})=>{
+        if (worker!==current) return;
+        if(data.type==='progress'){
+          status(data.text,true);
+          schedule();
+        } else if(data.type==='result')finish(data.model);
+        else if(data.type==='error')finish(null,true);
+      };
+      const first=frames[0],ratio=Math.min(1,540/Math.max(first.width,first.height));
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.round(first.width*ratio);
+      canvas.height=Math.round(first.height*ratio);
+      const context=canvas.getContext('2d',{willReadFrequently:true});
+      const input=frames.map((image,index)=>{
+        context.drawImage(image,0,0,canvas.width,canvas.height);
+        return {index,width:canvas.width,height:canvas.height,data:context.getImageData(0,0,canvas.width,canvas.height).data};
+      });
+      const calibration=previous?.poses?.find(pose=>pose.index===0);
+      current.postMessage({frames:input,calibration},input.map(frame=>frame.data.buffer));
+      schedule();
+    } catch { finish(null,true); }
   }
 
   const inferenceImages=new WeakMap();
@@ -730,7 +794,8 @@ export function bindScanWorkspace() {
         updateReferences(false);
         saveScan([['photo',{kind:'photo',value:photoView}]]);
       };
-      const input=windowFrames(frames.slice(0,1),0);
+      const frameIndex=model?.referenceIndex??0;
+      const input=windowFrames([frames[frameIndex]],frameIndex);
       current.postMessage({frames:input},input.map(frame=>frame.data.buffer));
       photoTimer=setTimeout(fail,120000);
     } catch {fail();}
@@ -853,7 +918,7 @@ export function bindScanWorkspace() {
     const current=shown==='model'?(detail.candidate??model):model;
     const appearance=shown==='depth'?{}:presentation(current);
     const visibleHeight=Math.max(80,canvas.clientHeight-$('scan-drawer').offsetHeight);
-    projection=paintScan(canvas,{image:frames[0],layers,model:current,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,
+    projection=paintScan(canvas,{image:frames[model.referenceIndex??0],layers,model:current,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,
       ...appearance,visibleHeight,area:shown==='model'?detail.area:null,coverage:shown==='model'?detail.hints:[],
       shown,source,mode,measurement:mode==='range'?$('scan-corrected').textContent:$('scan-measurement').textContent,
       path:$('scan-show-path').checked?model.poses:null,currentCamera:sequence[replayIndex]?.geometryIndex});
@@ -863,6 +928,7 @@ export function bindScanWorkspace() {
     if (!finished) return;
     const replay=shown==='replay';
     visible('scan-drawer-view',drawer==='view');
+    visible('scan-recover-saved',!references.length && !detail.area && shouldRecoverScan(model,frames.length));
     visible('scan-replay',replay && drawer==='view');
     visible('scan-measure-tools',!replay && drawer==='measure');
     visible('scan-detail-tools',shown==='model' && drawer==='detail');
@@ -1296,6 +1362,7 @@ export function bindScanWorkspace() {
     void useVideo(file);
   };
   $('scan-finish').onclick=runScan;
+  $('scan-recover-saved').onclick=()=>{if(!references.length && !detail.area)recoverGeometry(model);};
   $('scan-reset').onclick=$('scan-new').onclick=clearDraftStorage;
   const showScanTab=()=>document.querySelector('[data-capture="scan"]').click();
   $('scan-resume').onclick=()=>{showScanTab();void restoreDraft();};

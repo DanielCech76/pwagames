@@ -267,10 +267,10 @@ export function aidScanViews(views) {
   });
 }
 
-export function reconstructScan(views,onProgress=()=>{},crop=[0,0,1,1]) {
+export function reconstructScan(views,onProgress=()=>{},crop=[0,0,1,1],refinePoses=true) {
   if (views.length<3 || !usablePose(views[0])) return null;
   const [first,...rest]=[views[0],...views.slice(1).filter(usablePose)].map(describe);
-  const pairs=rest.map(target=>refineScanPose(first,target)).map(target => [matchingSetup(first,target),matchingSetup(target,first)]).filter(([pair]) => pair.baseline>1e-8);
+  const pairs=rest.map(target=>refinePoses?refineScanPose(first,target):target).map(target => [matchingSetup(first,target),matchingSetup(target,first)]).filter(([pair]) => pair.baseline>1e-8);
   const {width,height,intrinsics}=first.view;
   const model={width,height,intrinsics,samples:[],views:1+pairs.length};
   if (pairs.length<2) return model;
