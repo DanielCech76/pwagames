@@ -44,7 +44,10 @@
   <section id="scan-workspace" hidden aria-labelledby="scan-title">
     <h2 id="scan-title" class="scan-heading">3D sken z videa</h2>
     <div id="scan-capture">
-      <video id="scan-video" aria-label="Živý pohled kamery" muted playsinline hidden></video>
+      <div class="scan-live-stage">
+        <video id="scan-video" aria-label="Živý pohled kamery" muted playsinline hidden></video>
+        <canvas id="scan-live-overlay" aria-label="Poslední záběr se sledovanými body" hidden></canvas>
+      </div>
       <div class="sheet scan-capture-guide">
         <p>Posouvejte telefon pomalu do strany. Blízký objekt i cíl v pozadí držte v záběru.</p>
         <div class="scan-settings">
@@ -60,7 +63,10 @@
           <button id="scan-reset" type="button" hidden>Nový průjezd</button>
         </div>
         <div id="scan-capture-progress" hidden>
-          <p id="scan-count"></p><progress id="scan-coverage" max="50" value="0" aria-label="Zachycené záběry"></progress>
+          <p id="scan-count"></p>
+          <label class="scan-check"><input id="scan-live-points" type="checkbox" checked> Sledované body ve snímku</label>
+          <p id="scan-tracking-status"></p><p id="scan-live-geometry"></p>
+          <progress id="scan-coverage" max="50" value="0" aria-label="Zachycené záběry"></progress>
         </div>
       </div>
     </div>
@@ -72,13 +78,28 @@
         <button type="button" data-scan-view="depth" aria-pressed="true">Korekce hloubky</button>
         <button type="button" data-scan-view="model" aria-pressed="false">Měření v 3D</button>
         <button type="button" data-scan-view="coords" aria-pressed="false">Souřadnice</button>
+        <button type="button" data-scan-view="replay" aria-pressed="false">Průlet</button>
       </div>
       <div id="scan-stage">
         <canvas id="scan-canvas" tabindex="0" aria-label="Vyberte bod na snímku nebo v 3D modelu"></canvas>
         <div id="scan-spectrum" aria-label="Spektrum vzdálenosti"><span>Dál</span><i><b id="scan-spectrum-mark" hidden></b></i><span>Blíž</span></div>
         <span id="scan-view-label"></span>
       </div>
-      <div class="sheet scan-result-controls">
+      <div id="scan-replay" class="sheet scan-result-controls" hidden>
+        <div class="switch" aria-label="Vrstva průletu">
+          <button type="button" data-scan-replay="image" aria-pressed="false">Obraz</button>
+          <button type="button" data-scan-replay="mixed" aria-pressed="true">Obraz + body</button>
+          <button type="button" data-scan-replay="cloud" aria-pressed="false">Jen mračno</button>
+        </div>
+        <label for="scan-timeline">Snímek průletu</label>
+        <input id="scan-timeline" type="range" min="0" max="0" step="1" value="0">
+        <div class="scan-row">
+          <button type="button" id="scan-play">Přehrát</button>
+          <output id="scan-time"></output>
+        </div>
+        <p id="scan-pose-status"></p>
+      </div>
+      <div id="scan-tools" class="sheet scan-result-controls">
         <div id="scan-source" class="switch" aria-label="Zdroj hloubkové mapy">
           <button type="button" data-scan-source="photo" aria-pressed="false">Odhad z fotky</button>
           <button type="button" data-scan-source="scan" aria-pressed="true">Po 3D korekci</button>
@@ -89,6 +110,7 @@
           <button type="button" data-scan-zoom="-1" aria-label="Oddálit model">−</button>
           <button type="button" data-scan-zoom="1" aria-label="Přiblížit model">+</button>
           <span>Tahem otočíte, dvěma prsty přiblížíte.</span>
+          <label class="scan-check"><input type="checkbox" id="scan-show-path" checked> Dráha kamery</label>
         </div>
         <div id="scan-layers" class="switch" aria-label="Vrstva 3D modelu" hidden>
           <button type="button" data-scan-layer="mesh" aria-pressed="true">Síť ploch</button>

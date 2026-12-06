@@ -114,7 +114,8 @@ function consensus(matches,first,pixel) {
     const projected=project(item.target,local);
     return Math.hypot((projected.x-item.match.x)*item.target.width,(projected.y-item.match.y)*item.target.height)<2.1;
   });
-  return inliers.length>=2 ? {xyz, support:inliers.length} : null;
+  return inliers.length>=2 ? {xyz,support:inliers.length,
+    viewIds:[first.view.sequenceIndex,...inliers.map(item=>item.target.sequenceIndex)].filter(Number.isInteger)} : null;
 }
 
 function solveUpdate(matrix,rhs) {
@@ -229,6 +230,23 @@ export function reconstructScan(views,onProgress=()=>{}) {
       const chosen=consensus(matches,first,{x,y});
       if (chosen) model.samples.push({...chosen,x,y,tone:first.view.gray[y*width+x]});
     }
+  }
+  // Persist feature identities seen during capture in addition to the regular surface samples.
+  const tracked=pairs.map(([forward])=>({forward,byId:new Map(forward.to.view.tracks?.map(track=>[track.id,track]))}));
+  for (const track of first.view.tracks??[]) {
+    const matches=[];
+    for (const {forward,byId} of tracked) {
+      const current=byId.get(track.id);
+      if (!current) continue;
+      const target=forward.to.view;
+      const xyz=triangulate(first.view,track,target,current);
+      if (xyz) matches.push({xyz,target,center:forward.to.center,baseline:forward.baseline,score:1,match:current});
+    }
+    const pixel={x:track.x*width-.5,y:track.y*height-.5};
+    const chosen=consensus(matches,first,pixel);
+    if (!chosen) continue;
+    const x=Math.floor(track.x*width),y=Math.floor(track.y*height);
+    model.samples.push({...chosen,x,y,tone:first.view.gray[y*width+x],trackId:track.id});
   }
   return {...model,step};
 }

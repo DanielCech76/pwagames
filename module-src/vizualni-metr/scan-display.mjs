@@ -161,7 +161,25 @@ function drawMesh(ctx,faces,screenPoints,points) {
   }
 }
 
-export function paintScan(canvas,{image,layers,model,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,shown,source,mode,measurement}) {
+function drawCameraPath(ctx,project,poses,current) {
+  let previous=null;
+  ctx.lineWidth=1.6;
+  ctx.strokeStyle='#ffcb7d';
+  for (const pose of poses) {
+    if (!pose.verified) {previous=null;continue;}
+    const screen=project(pose.position);
+    if (previous && pose.index!==previous.index+1) ctx.setLineDash([3,5]);
+    if (previous) drawPath(ctx,[previous.screen,screen]);
+    ctx.setLineDash([]);
+    ctx.fillStyle=pose.index===current?'#fff5b3':'#ffb85d';
+    ctx.beginPath();
+    ctx.arc(screen[0],screen[1],pose.index===current?4:2.4,0,Math.PI*2);
+    ctx.fill();
+    previous={index:pose.index,screen};
+  }
+}
+
+export function paintScan(canvas,{image,layers,model,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,shown,source,mode,measurement,path,currentCamera}) {
   const w=canvas.clientWidth,h=canvas.clientHeight;
   if (!w || !h || !model) return null;
   const dpr=Math.min(2,window.devicePixelRatio || 1);
@@ -219,6 +237,7 @@ export function paintScan(canvas,{image,layers,model,bounds,selected,target,refe
   ctx.globalAlpha=1;
   if (faces.length) drawMesh(ctx,faces,screenPoints,model.samples);
   if (shown==='coords') drawCoordinates(ctx,project,origin,step,grids,true,w,h);
+  if (path?.length) drawCameraPath(ctx,project,path,currentCamera);
   ctx.setLineDash([4,3]);
   ctx.strokeStyle='#eef4db';
   for (const reference of references) {

@@ -838,7 +838,7 @@ function render() {
     for (const id of ['capture-controls','measure-tabs','scale-controls','result','area-review','workspace-toggle','photo-files','progress','status']) {
       $(id).hidden = true;
     }
-    $('export').disabled = true;
+    $('export').disabled = !scan.canExport();
     $('capture-tabs').hidden = false;
     main.classList.remove('measuring');
     for (const tab of document.querySelectorAll('[data-capture]')) tab.setAttribute('aria-pressed',String(tab.dataset.capture==='scan'));
@@ -1217,6 +1217,29 @@ $('close-export').onclick = () => exportDialog.close();
 $('export-form').onsubmit = async event => {
   event.preventDefault();
   const button = $('save-export');
+  if (captureMode === 'scan') {
+    if (button.disabled || !scan.canExport()) return;
+    button.disabled = true;
+    $('export-status').textContent = 'Připravuji snímky, dráhu a mračno…';
+    try {
+      const entries = await scan.entries($('export-notes').value.trim());
+      if (captureMode !== 'scan' || !exportDialog.open) return;
+      const zip = window.fflate.zipSync(entries, { level: 0 });
+      const url = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
+      const anchor = document.createElement('a');
+      anchor.download = 'vizualni-metr-prulet-' + new Date().toISOString().replaceAll(':', '-') + '.zip';
+      anchor.href = url;
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      $('export-status').textContent = 'ZIP je připravený ke stažení.';
+    } catch (error) {
+      console.warn('Vizuální metr – export průletu:', error);
+      $('export-status').textContent = 'Export průletu se nepodařil. Zkuste ho spustit znovu.';
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
   if (button.disabled || !captures.length) return;
   const sessionFrames = captures;
   const exportedAt = new Date();

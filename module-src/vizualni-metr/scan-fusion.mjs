@@ -30,7 +30,8 @@ function viewRotation(view) {
 function transformView(view, transform) {
   const center=transform.point(cameraCenter(view));
   const rows=viewRotation(view).map(row=>rotate(transform.rotation,row));
-  return {extrinsics:rows.flatMap(row=>[...row,-dot(row,center)])};
+  return {extrinsics:rows.flatMap(row=>[...row,-dot(row,center)]),position:center,
+    intrinsics:Array.from(view.intrinsics??[]),width:view.width,height:view.height};
 }
 
 function usable(view) {
@@ -75,10 +76,11 @@ function anchorTransform(view) {
 
 export function scanTriangles(samples,step,intrinsics) {
   if (!(step>0)) return [];
-  const byPixel=new Map(samples.map((point,index)=>[point.x+','+point.y,index]));
+  const byPixel=new Map(samples.flatMap((point,index)=>point.trackId==null?[[point.x+','+point.y,index]]:[]));
   const triangles=[];
   const focal=Math.min(intrinsics[0],intrinsics[4]);
-  for (const [a,{x,y}] of samples.entries()) {
+  for (const [a,{x,y,trackId}] of samples.entries()) {
+    if (trackId!=null) continue;
     const b=byPixel.get((x+step)+','+y);
     const c=byPixel.get(x+','+(y+step));
     const d=byPixel.get((x+step)+','+(y+step));
@@ -98,12 +100,70 @@ export function scanTriangles(samples,step,intrinsics) {
 
 export function createScanFusion() {
   const poses=new Map(), buckets=new Map(), samples=[], triangles=[], faces=new Set(), fusedFrames=new Set();
-  const imageSamples=[];
-  let first, voxel, joined=0, skipped=0;
+  const imageSamples=[], observations=new Map(), evidence=new Map(), trackIds=new Map();
+  let first, voxel, joined=0, skipped=0, pruned=0;
   let step=4;
   const pointLimit=50000;
+  function prune(final) {
+    if (samples.length<24 || !voxel) return;
+    const bin=voxel*4.4;
+    const buckets3d=new Map();
+    const cell=point=>point.map(value=>Math.floor(value/bin));
+    const key=(x,y,z)=>x+','+y+','+z;
+    for (const [i,sample] of samples.entries()) {
+      const code=key(...cell(sample.xyz));
+      if (!buckets3d.has(code)) buckets3d.set(code,[]);
+      buckets3d.get(code).push(i);
+    }
+    const surface=new Set(triangles.flat());
+    const mapping=new Int32Array(samples.length).fill(-1);
+    let count=0;
+    for (const [i,point] of samples.entries()) {
+      const [x,y,z]=cell(point.xyz);
+      let nearby=0;
+      for (let dz=-1;dz<=1 && nearby<3;dz++) for (let dy=-1;dy<=1 && nearby<3;dy++) for (let dx=-1;dx<=1 && nearby<3;dx++) {
+        const neighbors=buckets3d.get(key(x+dx,y+dy,z+dz))??[];
+        for (const other of neighbors) {
+          if (other!==i && distance(point.xyz,samples[other].xyz)<bin && ++nearby>=3) break;
+        }
+      }
+      const retained=!final && joined-point.lastWindow<2 || surface.has(i) ||
+        nearby>=3 || nearby>=1 && point.observations>=2;
+      if (retained) mapping[i]=count++;
+    }
+    if (count===samples.length) return;
+    pruned+=samples.length-count;
+    for (let i=0;i<samples.length;i++) if (mapping[i]>=0) samples[mapping[i]]=samples[i];
+    samples.length=count;
+    buckets.clear();
+    for (const [frame,points] of evidence) evidence.set(frame,new Set([...points].map(id=>mapping[id]).filter(id=>id>=0)));
+    for (const [track,id] of trackIds) {
+      if (mapping[id]>=0) trackIds.set(track,mapping[id]);
+      else trackIds.delete(track);
+    }
+    samples.forEach((point,i)=>buckets.set(key(...point.xyz.map(value=>Math.floor(value/voxel))),i));
+    const remap=marks=>marks.filter(mark=>mapping[mark.id]>=0).map(mark=>({...mark,id:mapping[mark.id]}));
+    const firstMarks=remap(imageSamples);
+    imageSamples.length=0;
+    imageSamples.push(...firstMarks);
+    for (const [index,marks] of observations) observations.set(index,remap(marks));
+    const kept=triangles.filter(face=>face.every(i=>mapping[i]>=0)).map(face=>face.map(i=>mapping[i]));
+    triangles.length=0;
+    triangles.push(...kept);
+    faces.clear();
+    kept.forEach(face=>faces.add(face.slice().sort((x,y)=>x-y).join(',')));
+  }
+
+  function trajectory() {
+    return [...poses].sort(([a],[b])=>a-b).map(([index,pose])=>{
+      const support=evidence.get(index)?.size??0;
+      return {index,...pose,support,verified:support>=8};
+    });
+  }
+
   return {
     add(start,views,reconstruct,onAnchor=()=>{}) {
+      views=views.map((view,i)=>({...view,sequenceIndex:start+i}));
       const pairs=views.flatMap((local,i)=>poses.has(start+i)?[{local,global:poses.get(start+i)}]:[]);
       if (!first && (start!==0 || !usable(views[0]))) { skipped++;return; }
       const transform=first?registerScanWindow(pairs):anchorTransform(views[0]);
@@ -125,16 +185,24 @@ export function createScanFusion() {
         const world=geometry.samples.map(sample=>transform.point(add(camera,toWorldDirection(view,sample.xyz))));
         voxel??=Math.max(1e-7,median(world.map(point=>Math.hypot(...point)))*.006);
         if (start+index===0) step=geometry.step;
+        const frameIndex=start+index;
+        const frameObservations=[];
         const mapped=world.map((xyz,i)=>{
           const observation=geometry.samples[i];
           if (!xyz.every(Number.isFinite)) return null;
           const key=xyz.map(value=>Math.floor(value/voxel)).join(',');
           let id=buckets.get(key);
+          const tracked=trackIds.get(observation.trackId);
+          if (tracked!==undefined) {
+            if (distance(samples[tracked].xyz,xyz)>Math.max(voxel*3.2,distance(xyz)*.028)) return null;
+            id=tracked;
+          }
           const isFirst=start+index===0;
           if (id===undefined) {
             if (samples.length>=pointLimit) return null;
             id=samples.length;
-            samples.push({xyz,tone:observation.tone,support:observation.support,weight:observation.support});
+            samples.push({xyz,tone:observation.tone,support:observation.support,weight:observation.support,
+              observations:1,lastFrame:frameIndex,lastWindow:joined});
             buckets.set(key,id);
           } else {
             const point=samples[id];
@@ -142,9 +210,18 @@ export function createScanFusion() {
             point.xyz=add(point.xyz,mul(sub(xyz,point.xyz),observation.support/weight));
             point.weight=weight;
             point.support=Math.max(point.support,observation.support);
+            if (point.lastFrame!==frameIndex) point.observations++;
+            point.lastFrame=frameIndex;
+            point.lastWindow=joined;
+          }
+          const {x,y,trackId}=observation;
+          if (trackId!=null) trackIds.set(trackId,id);
+          frameObservations.push({x,y,id,...(trackId==null?{}:{trackId})});
+          for (const frame of observation.viewIds??[]) {
+            if (!evidence.has(frame)) evidence.set(frame,new Set());
+            evidence.get(frame).add(id);
           }
           if (isFirst) {
-            const {x,y}=observation;
             // Keep a first-image correspondence for comparison and for references selected on the photo.
             samples[id].x=x;
             samples[id].y=y;
@@ -152,6 +229,7 @@ export function createScanFusion() {
           }
           return id;
         });
+        observations.set(frameIndex,frameObservations);
         for (const patch of scanTriangles(geometry.samples,geometry.step,view.intrinsics)) {
           const face=patch.map(i=>mapped[i]);
           if (face.includes(null) || new Set(face).size!==3 || triangles.length>=90000) continue;
@@ -161,12 +239,16 @@ export function createScanFusion() {
           triangles.push(face);
         }
       }
+      if (joined%2===0 && samples.length>=400) prune(false);
     },
+    progress() { return {points:samples.length,pruned,joined,skipped,poses:trajectory()}; },
     finish() {
       if (!first) return null;
+      prune(true);
       return {width:first.width,height:first.height,intrinsics:first.intrinsics,step,samples,triangles,
         imageSamples:imageSamples.map(({id,x,y})=>({...samples[id],x,y,id})),
-        views:poses.size,joined,skipped,anchors:fusedFrames.size};
+        views:poses.size,joined,skipped,anchors:fusedFrames.size,pruned,poses:trajectory(),
+        observations:[...observations].map(([index,points])=>({index,points}))};
     }
   };
 }

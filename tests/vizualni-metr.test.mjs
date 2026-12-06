@@ -697,3 +697,69 @@ test('only scale references contribute, and zoom and orbit stay fixed on the cho
   assert.deepEqual(first(origin),rotated(origin));
   assert.notDeepEqual(first([1,1,1]),rotated([1,1,1]));
 });
+
+test('live tracking keeps feature identities through translation and drops tracks when the scene disappears', async () => {
+  const { createScanTracker } = await import('../module-src/vizualni-metr/scan-tracks.mjs');
+  const width=110,height=84,stride=width+20;
+  let hash=12345;
+  const texture=Uint8Array.from({length:stride*height},()=>{
+    hash=(Math.imul(hash,1664525)+1013904223)|0;
+    return hash>>>24;
+  });
+  const image=shift=>({width,height,gray:Uint8Array.from({length:width*height},(_,i)=>
+    texture[Math.floor(i/width)*stride+(i%width)+shift])});
+  const tracker=createScanTracker(), first=tracker.add(image(0)), moved=tracker.add(image(4));
+  assert.ok(first.added>40);
+  assert.ok(moved.tracked>25);
+  const old=new Map(first.points.map(p=>[p.id,p]));
+  for (const point of moved.points.filter(point=>point.age===2)) {
+    assert.ok(old.has(point.id));
+    assert.ok(Math.abs((point.x-old.get(point.id).x)*width+4)<1.1);
+  }
+  const gone=tracker.add({width,height,gray:new Uint8Array(width*height)});
+  assert.equal(gone.points.length,0);
+  assert.equal(gone.lost,moved.points.length);
+});
+
+test('recorded camera translation moves projected cloud and occludes farther samples', async () => {
+  const { projectScanPoints, scanFrameAt } = await import('../module-src/vizualni-metr/scan-replay.mjs');
+  const { scanPly } = await import('../module-src/vizualni-metr/scan-export.mjs');
+  const model={samples:[{xyz:[0,0,4],tone:100,support:3},{xyz:[0,0,2],tone:120,support:2}],triangles:[]};
+  const camera={width:200,height:100,intrinsics:[100,0,100,0,100,50,0,0,1],
+    extrinsics:[1,0,0,0,0,1,0,0,0,0,1,0],verified:true};
+  const visible=projectScanPoints(model,camera);
+  assert.equal(visible.length,1);
+  assert.equal(visible[0].id,1);
+  assert.equal(visible[0].x,.5);
+  const moved={...camera,extrinsics:[1,0,0,-1,0,1,0,0,0,0,1,0]};
+  assert.equal(projectScanPoints(model,moved).find(item=>item.id===1).x,.25);
+  assert.equal(projectScanPoints(model,{...camera,verified:false}).length,0);
+  const frames=[0,125,720].map(timeMs=>({timeMs}));
+  assert.equal(scanFrameAt(frames,0),0);
+  assert.equal(scanFrameAt(frames,719),1);
+  assert.equal(scanFrameAt(frames,1000),2);
+  assert.ok(scanPly(model,2).includes('0 0 8 100 100 100 3'));
+});
+
+test('scan fusion removes isolated points and preserves surviving observation IDs and camera metadata', async () => {
+  const { createScanFusion } = await import('../module-src/vizualni-metr/scan-fusion.mjs');
+  const views=[0,1,2].map(i=>({width:200,height:100,intrinsics:[100,0,100,0,100,50,0,0,1],
+    extrinsics:[1,0,0,-i*.15,0,1,0,0,0,0,1,0]}));
+  const fusion=createScanFusion();
+  fusion.add(0,views,([first])=>{
+    const i=first.sequenceIndex;
+    const samples=Array.from({length:25},(_,j)=>{
+      const x=76+4*(j%5),y=40+4*Math.floor(j/5);
+      return {x,y,xyz:[(x-100)*.036-i*.15,(y-50)*.036,3.6],tone:120,support:2,viewIds:[0,1,2]};
+    });
+    samples.push({x:4,y:5,xyz:[4+i,6+i,9+i],tone:120,support:2,viewIds:[0,1,2]});
+    return {samples,step:4};
+  });
+  const model=fusion.finish();
+  assert.ok(model.pruned>=3);
+  assert.ok(model.samples.every(sample=>sample.xyz[2]<4));
+  assert.ok(model.observations.flatMap(frame=>frame.points).every(point=>point.id<model.samples.length));
+  assert.equal(model.poses.length,3);
+  assert.ok(model.poses.every(pose=>pose.verified));
+  assert.ok(Math.abs(model.poses[2].position[0]-.30)<1e-8);
+});

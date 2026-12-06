@@ -1,7 +1,7 @@
 import { MODEL, RUNTIME_VERSION } from './depth-config.mjs';
 import { checkedInference } from './camera-model.mjs';
 import { reconstructScan } from './scan-geometry.mjs';
-import { createScanFusion, scanWindows } from './scan-fusion.mjs';
+import { createScanFusion } from './scan-fusion.mjs';
 
 const CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@' + RUNTIME_VERSION + '/dist/';
 const CACHE = 'vizualni-metr-da3-v1';
@@ -107,7 +107,7 @@ async function analyze(frames) {
     const output = await session.run({ pixel_values: input }, ['predicted_depth', 'intrinsics', 'extrinsics']);
     try {
       return grays.map((gray, i) => ({
-        width, height, gray,
+        width, height, gray, tracks:frames[i].tracks,
         depth: output.predicted_depth.data.slice(i * size, (i + 1) * size),
         intrinsics: output.intrinsics.data.slice(i * 9, (i + 1) * 9),
         extrinsics: output.extrinsics.data.slice(i * 12, (i + 1) * 12)
@@ -143,37 +143,14 @@ function report(type, { views, ms, backend: provider }, preparation) {
   self.postMessage({ type, views, ms, provider, preparation }, buffers);
 }
 
-self.onmessage = async ({ data: { frames, scan } }) => {
+async function analyzeFrames({frames}) {
   try {
     const start = performance.now();
     if (!session) await openSession();
     const preparation = performance.now() - start;
     progress('Počítám hloubku prvního snímku…');
-    try {
-      report('single', await analyze(frames.slice(0, 1)), preparation);
-    } catch (error) {
-      if (!scan) throw error;
-      progress('Odhad z prvního snímku není dostupný. Pokračuji výpočtem 3D skenu.');
-    }
-    if (scan) {
-      const windows = scanWindows(frames.length);
-      const fusion = createScanFusion();
-      for (const [index, [first,last]] of windows.entries()) {
-        const label = 'Skupina ' + (index + 1) + '/' + windows.length;
-        progress(label + ' · hledám polohy kamery…', index/windows.length);
-        try {
-          const geometry = await analyze(frames.slice(first,last));
-          fusion.add(first,geometry.views,reconstructScan,()=>{
-            progress(label + ' · ověřuji a spojuji body…', (index+.5)/windows.length);
-          });
-        } catch (error) {
-          if (windows.length===1) throw error;
-          fusion.add(first,[],reconstructScan);
-          progress(label + ' · nepodařilo se spojit…', (index+1)/windows.length);
-        }
-      }
-      self.postMessage({ type: 'scan', model: fusion.finish() });
-    } else if (frames.length === 3) {
+    report('single', await analyze(frames.slice(0, 1)), preparation);
+    if (frames.length === 3) {
       progress('Porovnávám tři záběry…');
       report('series', await analyze(frames));
     }
@@ -181,4 +158,47 @@ self.onmessage = async ({ data: { frames, scan } }) => {
   } catch (error) {
     self.postMessage({ type: 'error', message: error.message, code: error.code });
   }
+}
+
+
+let streaming=null;
+async function scanMessage(data) {
+  if (data.type==='scan-begin') {
+    const started=performance.now();
+    if (!session) await openSession();
+    streaming={fusion:createScanFusion(),preparation:performance.now()-started,first:true};
+    self.postMessage({type:'scan-ready'});
+    return;
+  }
+  if (!streaming) throw new Error('Analýza průletu není připravená.');
+  if (data.type==='scan-finish') {
+    self.postMessage({type:'scan',model:streaming.fusion.finish()});
+    self.postMessage({type:'done'});
+    streaming=null;
+    return;
+  }
+  const {frames,start}=data;
+  if (streaming.first) {
+    streaming.first=false;
+    try {
+      report('single',await analyze(frames.slice(0,1)),streaming.preparation);
+    } catch {
+      progress('Odhad z jedné fotky není k dispozici. Pokračuji analýzou pohybu kamery.');
+    }
+  }
+  let issue=null;
+  try {
+    progress('Odhaduji změny polohy a natočení kamery…');
+    const geometry=await analyze(frames);
+    streaming.fusion.add(start,geometry.views,reconstructScan,()=>progress('Ověřuji společné body a čistím mračno…'));
+  } catch (error) {
+    issue=error.message;
+    streaming.fusion.add(start,[],reconstructScan);
+  }
+  self.postMessage({type:'scan-window',start,count:frames.length,issue,...streaming.fusion.progress()});
+}
+
+self.onmessage=({data})=>{
+  const task=data.type?.startsWith('scan-')?scanMessage(data):analyzeFrames(data);
+  void task.catch(error=>self.postMessage({type:'error',message:error.message,code:error.code}));
 };

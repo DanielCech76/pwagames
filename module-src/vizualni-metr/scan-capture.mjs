@@ -102,3 +102,16 @@ export function decodedFrame(video,event,signal) {
     if (signal.aborted) cancelled();
   });
 }
+
+export function scanTrackingFrame(image,index) {
+  const factor=Math.min(1,156/Math.max(image.width,image.height));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(16,Math.round(image.width*factor));
+  canvas.height=Math.max(16,Math.round(image.height*factor));
+  const context=canvas.getContext('2d',{willReadFrequently:true});
+  context.drawImage(image,0,0,canvas.width,canvas.height);
+  const rgba=context.getImageData(0,0,canvas.width,canvas.height).data;
+  const gray=new Uint8Array(rgba.length/4);
+  for (let i=0;i<gray.length;i++) gray[i]=(77*rgba[4*i]+150*rgba[4*i+1]+29*rgba[4*i+2])>>8;
+  return {index,width:canvas.width,height:canvas.height,gray};
+}
