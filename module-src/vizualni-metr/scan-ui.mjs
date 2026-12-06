@@ -5,6 +5,7 @@ import { closestScanSample, fitScanReferences, scanArea, scanCoordinates } from 
 import { paintScan, scanBounds, scanDepthLayers } from './scan-display.mjs';
 import { paintScanFrame, projectScanPoints, scanFrameAt } from './scan-replay.mjs';
 import { createScanSensors, isSensorShake } from './scan-sensors.mjs';
+import { createScanStore, restoreScanImage, storeScanImage } from './scan-store.mjs';
 import { scanExportEntries } from './scan-export.mjs';
 
 const formats = new Intl.NumberFormat('cs-CZ',{maximumFractionDigits:2});
@@ -21,7 +22,9 @@ export function bindScanWorkspace() {
   const $=id=>document.getElementById(id);
   const root=$('scan-workspace'), video=$('scan-video'), canvas=$('scan-canvas');
   const rate=$('scan-rate'), limit=$('scan-limit'), sensorsEnabled=$('scan-use-sensors');
-  const sensors=createScanSensors();
+  const sensors=createScanSensors(), sensorTest=createScanSensors(), drafts=createScanStore();
+  let draftId, offered, loadingDraft=true, pendingSave=Promise.resolve(), saving=true, failedDraft, checkpoint;
+  let sensorTestTimer, sensorTestRun=0, sensorFrames=0, shakeFrames=0, importState=null;
   const storage=window.ArcadeHost?.storage??window.localStorage;
   const settingsKey='scan-capture-settings-v1';
   const captureSettings=()=>scanCaptureSettings(Number(rate.value),Number(limit.value));
@@ -36,7 +39,7 @@ export function bindScanWorkspace() {
     // Default settings remain available without persistent storage.
   }
   let stream, captureTimer, captureTime, previous, importJob, worker, watchdog, opening=false, generation=0;
-  let sampled=0, sequence=[], trackWorker, firstTime, lastTrackIndex=-1;
+  let sampled=0, sequence=[], trackWorker, firstTime, lastTrackIndex=-1, restoredTrackCount=0;
   let ready=false, working=false, finishing=false, finished=false, nextWindow=0, sentUntil=0, pipelineError='';
   let poses=new Map(), observations=new Map(), projectionCache=new Map();
   let replayIndex=0, replayMode='mixed', playRequest=0;
@@ -61,10 +64,181 @@ export function bindScanWorkspace() {
     else $('scan-progress').removeAttribute('value');
   }
 
+  function saveScan(entries=[],saveState=true) {
+    if (!saving || (draftId && draftId===failedDraft) || (!draftId && !sequence.length && !importState)) return;
+    draftId??=crypto.randomUUID();
+    const id=draftId;
+    const state=saveState?structuredClone({id,count:sequence.length,
+      phase:finished?'result':finishing?'processing':importState?'importing':'capture',
+      settings:{...captureSettings(),sensors:sensorsEnabled.checked},importState,
+      sensors:sensors.snapshot(firstTime),references,axisOffset,activeAxes,pipelineError}):null;
+    pendingSave=pendingSave.then(async()=>{
+      if (failedDraft===id) return;
+      const values=[];
+      for (const [key,value] of entries) values.push([key,typeof value==='function'?await value():value]);
+      if (!await drafts.write(id,state,values)) throw new Error('Uložen byl jiný průjezd.');
+      if (state && id===draftId) $('scan-save-status').textContent='Uloženo v zařízení · '+state.count+' snímků';
+    }).catch(()=>{
+      failedDraft=id;
+      if (id===draftId) $('scan-save-status').textContent='Průjezd se nepodařilo uložit do zařízení. Dostupná data si můžete stáhnout v ZIPu.';
+    });
+  }
+
+  async function findDraft() {
+    try {offered=await drafts.state();}
+    catch {
+      saving=false;
+      $('scan-save-status').textContent='Úložiště v zařízení je nedostupné. Průjezd se nebude průběžně ukládat.';
+    } finally {
+      loadingDraft=false;
+      renderCapture();
+    }
+  }
+
+  async function clearDraftStorage() {
+    stopSensorTest();
+    const id=offered?.id??draftId;
+    loadingDraft=true;
+    reset();
+    try {
+      await pendingSave;
+      if (id) await drafts.discard(id);
+      if (saving) offered=await drafts.state();
+    } catch {
+      saving=false;
+      offered=null;
+      $('scan-save-status').textContent='Uložený průjezd se nepodařilo smazat.';
+    } finally {
+      loadingDraft=false;
+      renderCapture();
+    }
+  }
+
+  async function restoreDraft() {
+    if (loadingDraft || !offered) return;
+    loadingDraft=true;
+    renderCapture();
+    try {
+      const loaded=await drafts.load(offered.id);
+      if (!loaded || loaded.frames.length!==loaded.state.count) throw new Error('Neúplný průjezd.');
+      const {state,frames:records,tracks,photo,result,video:clip}=loaded;
+      const tracksByIndex=new Map(tracks.map(row=>[row.frameIndex,row.value]));
+      const decoded=[];
+      for (const {blob,...record} of records) decoded.push({...record,track:tracksByIndex.get(record.index),image:await restoreScanImage(blob)});
+      draftId=state.id;
+      offered=null;
+      $('scan-save-status').textContent='Uloženo v zařízení · '+state.count+' snímků';
+      rate.value=state.settings.rate;
+      limit.value=state.settings.limit;
+      sensorsEnabled.checked=state.settings.sensors;
+      sequence=decoded;
+      sampled=sequence.length;
+      frames=sequence.filter(record=>record.geometryIndex!=null).map(record=>record.image);
+      previous=sequence.findLast(record=>record.geometryIndex!=null)?.quality;
+      const last=sequence.at(-1), segment=Math.max(0,...sequence.map(row=>row.sensor?.segment??0));
+      firstTime=state.importState || last?.source==='video'?0:performance.now()-(last?.timeMs??0)-1000;
+      sensors.restore(state.sensors,firstTime,segment);
+      sensorFrames=sequence.filter(record=>record.sensor).length;
+      shakeFrames=sequence.filter(record=>record.decision==='shake').length;
+      checkpoint=loaded.checkpoint;
+      if (checkpoint) retainPoses(checkpoint.poses);
+      photoView=photo;
+      references=state.references??[];
+      nextReference=Math.max(0,...references.map(reference=>reference.id))+1;
+      axisOffset=state.axisOffset??axisOffset;
+      activeAxes=state.activeAxes??activeAxes;
+      if (state.phase==='result') {
+        completeScan(result,false);
+        if (state.pipelineError) status(state.pipelineError+' Průlet a diagnostický export jsou dostupné.');
+        updateReferences(false);
+      } else {
+        restoredTrackCount=sequence.findIndex(record=>!record.track);
+        if (restoredTrackCount<0) restoredTrackCount=sequence.length;
+        for (const record of sequence) trackInBackground(record);
+        if (state.importState && clip) void useVideo(clip,state.importState);
+        else if (state.phase==='processing' && frames.length>=3) runScan();
+        else status('Průjezd obnoven. Můžete pokračovat kamerou nebo vyhodnotit uložené záběry.');
+      }
+    } catch {
+      if (!offered) offered={id:draftId,count:sampled};
+      reset();
+      status('Uložený průjezd se nepodařilo načíst. Můžete to zkusit znovu nebo začít nový.');
+    } finally {
+      loadingDraft=false;
+      renderCapture();
+    }
+  }
+
+  const sensorSignals=[
+    ['orientace',sample=>sample?.orientation],
+    ['gyroskop',sample=>sample?.angularSpeed!=null],
+    ['zrychlení',sample=>sample?.hasAcceleration]
+  ];
+  function stopSensorTest() {
+    clearInterval(sensorTestTimer);
+    sensorTestTimer=null;
+    sensorTestRun++;
+    sensorTest.stop();
+  }
+  function testSensors() {
+    stopSensorTest();
+    sensorTest.reset();
+    const run=sensorTestRun, start=performance.now(), detected=new Set(), changed=new Set();
+    let first;
+    $('scan-sensor-test-status').textContent='Pomalu nakloňte telefon a pak s ním mírně pohněte.';
+    void sensorTest.start();
+    sensorTestTimer=setInterval(()=>{
+      if (run!==sensorTestRun) return;
+      const now=performance.now(), sample=sensorTest.sample(now);
+      for (const [label,signal] of sensorSignals) if (signal(sample)) detected.add(label);
+      if (sample?.orientation) {
+        first??=sample.orientation;
+        if (Math.hypot(...sample.orientation.map((value,i)=>value-first[i]))>.12) changed.add('orientace');
+      }
+      if (sample?.angularSpeed>8) changed.add('gyroskop');
+      if (sample?.acceleration>.6) changed.add('zrychlení');
+      if (now-start<5500) return;
+      stopSensorTest();
+      const names=labels=>sensorSignals.map(([label])=>label).filter(label=>labels.has(label)).join(', ');
+      $('scan-sensor-test-status').textContent=detected.size?
+        'Přijímám: '+names(detected)+'. '+(changed.size?'Změnu pohybem potvrdily: '+names(changed)+'.':'Pohyb se během testu nepotvrdil.'):
+        'Telefon neposkytl údaje ze senzorů. Zkontrolujte oprávnění k pohybu v prohlížeči.';
+      renderCapture();
+    },100);
+    renderCapture();
+  }
+
+  function showLiveSensors(sample) {
+    const channels=sensorSignals.filter(([,signal])=>signal(sample)).map(([label])=>label);
+    $('scan-sensors-status').textContent=!sensorsEnabled.checked?'Senzory jsou vypnuté.':
+      (channels.length?'Aktivní senzory: '+channels.join(', ')+'.':
+        'Čekám na čerstvé údaje ze senzorů. Snímání obrazu pokračuje.')+
+      ' Záběry se senzorovými údaji '+sensorFrames+' / '+sampled+
+      (shakeFrames?' · Vynecháno kvůli otřesu '+shakeFrames:'');
+  }
+
+  function showSensorUsage() {
+    const aided=[...poses.values()].filter(pose=>pose.verified && pose.sensorRotation).length;
+    $('scan-sensor-usage').textContent=sequence[0]?.source==='camera'?
+      'Záběry se senzorovými údaji '+sensorFrames+' / '+sampled+' · Ověřené korekce natočení '+aided+
+      (shakeFrames?' · Vynecháno kvůli otřesu '+shakeFrames:''):'';
+  }
+
   function renderCapture() {
-    visible('scan-capture',!finished);
-    visible('scan-result',finished);
-    visible('scan-camera',!stream && !sampled);
+    const choose=Boolean(offered || loadingDraft);
+    visible('scan-restore',Boolean(offered));
+    if (offered) {
+      const detail={capture:'Rozpracované snímání',processing:'Přerušené zpracování',
+        importing:'Přerušený import videa',result:'Poslední výsledek'};
+      $('scan-restore-summary').textContent=(detail[offered.phase]??'Uložený průjezd')+' · '+offered.count+' snímků';
+    }
+    $('scan-resume').disabled=$('scan-discard').disabled=loadingDraft;
+    visible('scan-capture',!finished && !choose);
+    visible('scan-result',finished && !choose);
+    const canContinue=(!sampled || sequence.at(-1)?.source==='camera') && sampled<(captureSettings()?.limit??50) && !finishing;
+    visible('scan-camera',!stream && canContinue);
+    $('scan-camera').textContent=sampled?'Znovu zapnout kameru':'Zapnout kameru';
+    $('scan-test-sensors').disabled=Boolean(captureTimer || sensorTestTimer || importJob || finishing);
     $('scan-camera').disabled=opening || !navigator.mediaDevices?.getUserMedia || Boolean(worker || importJob);
     visible('scan-open',!stream && !sampled);
     $('scan-open').disabled=Boolean(worker || importJob);
@@ -114,6 +288,9 @@ export function bindScanWorkspace() {
     stopWorker();
     closeCamera();
     sensors.reset();
+    stopSensorTest();
+    draftId=checkpoint=importState=null;
+    sensorFrames=shakeFrames=0;
     frames=[];
     sequence=[];
     sampled=0;
@@ -121,6 +298,7 @@ export function bindScanWorkspace() {
     trackWorker=null;
     firstTime=null;
     lastTrackIndex=-1;
+    restoredTrackCount=0;
     finishing=finished=false;
     nextWindow=sentUntil=0;
     pipelineError='';
@@ -132,7 +310,10 @@ export function bindScanWorkspace() {
     replayMode='mixed';
     $('scan-tracking-status').textContent='';
     $('scan-sensors-status').textContent='';
+    $('scan-sensor-test-status').textContent='';
     $('scan-live-geometry').textContent='';
+    $('scan-sensor-usage').textContent='';
+    if (saving) $('scan-save-status').textContent='';
     previous=model=bounds=layers=photoView=factor=photoFactor=target=null;
     references=[];fit=null;editingReference=null;nextReference=1;referenceMode='segment';
     activeAxes=[0,2];axisOffset=[0,0,0];zoom=1;layer='mesh';
@@ -167,6 +348,9 @@ export function bindScanWorkspace() {
           if (active!==trackWorker || !sequence[data.index]) return;
           const {index,...track}=data;
           sequence[index].track=track;
+          if (!restoredTrackCount || index>=restoredTrackCount) {
+            saveScan([['track/'+index,{kind:'track',frameIndex:index,value:track}]],false);
+          }
           if (index>lastTrackIndex) lastTrackIndex=index;
           const report=track.tracked+' sledovaných · '+track.added+' nových · '+track.lost+' vyřazených';
           $('scan-tracking-status').textContent=report;
@@ -197,16 +381,20 @@ export function bindScanWorkspace() {
     const timeMs=Math.max((sequence.at(-1)?.timeMs??-1)+1,Math.round(time-firstTime));
     const image=grabScanFrame(input);
     const record={index:sequence.length,image,timeMs,source,decision,geometryIndex:null,sensor};
+    if (sensor) sensorFrames++;
+    if (decision==='shake') shakeFrames++;
     sequence.push(record);
     sampled=sequence.length;
     trackInBackground(record);
     if (decision==='accept') {
-      previous=candidate;
+      previous=record.quality=candidate;
       record.geometryIndex=frames.length;
       frames.push(image);
       if (frames.length>=5 && !pipelineError) ensurePipeline();
       pumpScan();
     }
+    const {image:canvas,track,...saved}=record;
+    if (saving) saveScan([[record.index,async()=>({...saved,blob:await storeScanImage(canvas)})]]);
     return decision;
   }
 
@@ -234,7 +422,8 @@ export function bindScanWorkspace() {
       video.srcObject=stream;
       video.hidden=false;
       await video.play();
-      if (id===generation) status('Připravte si překrývající se průjezd scénou.');
+      if (id===generation) status(sampled?'Namiřte na místo, kde jste skončili, a pokračujte s překryvem.':
+        'Připravte si překrývající se průjezd scénou.');
     } catch {
       if (id!==generation) return;
       closeCamera();
@@ -253,15 +442,14 @@ export function bindScanWorkspace() {
     const settings=captureSettings();
     if (!settings) {rate.reportValidity();limit.reportValidity();return;}
     captureTime=-1;
+    stopSensorTest();
     if (sensorsEnabled.checked) void sensors.start();
     const take=()=>{
       if (video.currentTime===captureTime) return;
       captureTime=video.currentTime;
       const decision=acceptFrame(video,performance.now(),'camera');
       const sensor=sequence.at(-1)?.sensor;
-      $('scan-sensors-status').textContent=!sensorsEnabled.checked?'Senzory jsou vypnuté.':
-        sensor?'Senzory · '+(sensor.orientation?'orientace':sensor.gyro?'gyroskop':'zrychlení'):
-        sensors.active?'Čekám na údaje ze senzorů.':'Senzory zatím nedodávají data. Snímání obrazu pokračuje.';
+      showLiveSensors(sensor);
       if (sampled>=settings.limit) {
         closeCamera();
         status(frames.length>=3?'Dosažen limit snímků. Záběry jsou připravené k vyhodnocení.':
@@ -275,11 +463,13 @@ export function bindScanWorkspace() {
     take();
   }
 
-  async function useVideo(file) {
+  async function useVideo(file,resume) {
     if (!file) return;
     const settings=captureSettings();
     if (!settings) {rate.reportValidity();limit.reportValidity();return;}
-    reset();
+    if (!resume) reset();
+    importState=resume??{next:0};
+    if (!resume) saveScan([['video',{kind:'video',value:file}]]);
     const job=importJob=new AbortController();
     const clip=document.createElement('video');
     clip.preload='auto';
@@ -294,7 +484,7 @@ export function bindScanWorkspace() {
       await ready;
       if (!(Number.isFinite(clip.duration) && clip.duration>.2)) throw new Error('Délku videa nelze určit.');
       const end=clip.duration-.03, count=Math.min(settings.limit,Math.ceil(end*settings.rate));
-      for (let i=0;i<count;i++) {
+      for (let i=importState.next;i<count;i++) {
         if (job.signal.aborted) return;
         const time=i/settings.rate;
         if (Math.abs(time-clip.currentTime)>.009) {
@@ -302,6 +492,7 @@ export function bindScanWorkspace() {
           clip.currentTime=time;
           await seeked;
         }
+        importState.next=i+1;
         acceptFrame(clip,time*1000,'video');
         status('Vybírám ostré překrývající se záběry…',true,(i+1)/count);
         renderCapture();
@@ -315,7 +506,8 @@ export function bindScanWorkspace() {
       clip.load();
       URL.revokeObjectURL(url);
       if (importJob===job) {
-        importJob=null;
+        importJob=importState=null;
+        saveScan([['video',undefined]]);
         renderCapture();
       }
     }
@@ -326,7 +518,7 @@ export function bindScanWorkspace() {
     projectionCache.clear();
   }
 
-  function completeScan(result) {
+  function completeScan(result,persist=true) {
     finished=true;
     finishing=false;
     if (result?.samples.length>=3) {
@@ -341,16 +533,16 @@ export function bindScanWorkspace() {
       model=null;
     }
     const verified=[...poses.values()].filter(pose=>pose.verified).length;
-    const aided=[...poses.values()].filter(pose=>pose.verified && pose.sensorRotation).length;
+    showSensorUsage();
     status(model?formats.format(model.samples.length)+' bodů · '+formats.format(model.pruned??0)+
       ' odfiltrovaných · '+verified+' ověřených poloh kamery z '+sequence.length+' záběrů.'+
-      (aided?' Senzory zpřesnily natočení v '+aided+(aided===1?' záběru.':' záběrech.'):'')+
       (model.skipped?' Nepřipojené skupiny: '+model.skipped+'.':''):
       'Pro 3D mračno je příliš málo potvrzených bodů. Průlet a diagnostický export jsou dostupné.');
     const firstLocated=sequence.findIndex(record=>poses.get(record.geometryIndex)?.verified);
     replayIndex=Math.max(0,firstLocated);
     renderCapture();
     renderResult();
+    if (persist) saveScan([['result',{kind:'result',value:model}]]);
   }
 
   function touchWatchdog() {
@@ -374,10 +566,12 @@ export function bindScanWorkspace() {
     if (worker || frames.length<3) return;
     try {
       const active=worker=new Worker(new URL('./depth-worker.mjs',import.meta.url),{type:'module'});
-      nextWindow=sentUntil=0;
+      nextWindow=checkpoint?.nextWindow??0;
+      sentUntil=checkpoint?.sentUntil??0;
       ready=working=false;
       pipelineError='';
       poses=new Map();
+      retainPoses(checkpoint?.poses);
       active.onerror=()=>{if (worker===active) pipelineFailed('Výpočet poloh kamery se nepodařilo spustit.');};
       active.onmessage=({data})=>{
         if (worker!==active) return;
@@ -389,12 +583,18 @@ export function bindScanWorkspace() {
           clearTimeout(watchdog);
           ready=true;
           pumpScan();
-        } else if (data.type==='single') photoView=data.views[0];
+        } else if (data.type==='single') {
+          photoView=data.views[0];
+          saveScan([['photo',{kind:'photo',value:photoView}]],false);
+        }
         else if (data.type==='scan-window') {
           clearTimeout(watchdog);
           working=false;
           retainPoses(data.poses);
+          checkpoint={fusion:data.checkpoint,poses:data.poses,sentUntil,nextWindow};
+          if (data.checkpoint) saveScan([['window',checkpoint]],false);
           const verified=data.poses.filter(pose=>pose.verified).length;
+          showSensorUsage();
           const lastPose=data.poses.findLast(pose=>pose.verified);
           const position=lastPose ? ' · X '+formats.format(lastPose.position[0])+' Y '+
             formats.format(-lastPose.position[1])+' Z '+formats.format(lastPose.position[2])+' rel.' : '';
@@ -409,7 +609,7 @@ export function bindScanWorkspace() {
           pipelineFailed('Sken se nepodařilo spočítat.'+reason);
         }
       };
-      active.postMessage({type:'scan-begin'});
+      active.postMessage({type:'scan-begin',checkpoint:checkpoint?.fusion});
       touchWatchdog();
     } catch {
       pipelineFailed('Výpočet poloh kamery se nepodařilo spustit.');
@@ -454,12 +654,15 @@ export function bindScanWorkspace() {
 
   function runScan() {
     if (finishing || importJob || !sequence.length) return;
+    stopSensorTest();
     closeCamera();
     if (frames.length<3) {
       completeScan(null);
       return;
     }
     finishing=true;
+    showSensorUsage();
+    saveScan();
     status('Dokončuji odhad dráhy kamery a mračna…',true);
     ensurePipeline();
     pumpScan();
@@ -639,7 +842,7 @@ export function bindScanWorkspace() {
     $('scan-control').checked=false;
   }
 
-  function updateReferences() {
+  function updateReferences(persist=true) {
     fit=fitScanReferences(references);
     ({factor,photoFactor}=fit);
     layers=scanDepthLayers(model,photoView,factor,photoFactor);
@@ -681,6 +884,7 @@ export function bindScanWorkspace() {
     });
     $('scan-references').replaceChildren(...rows);
     renderResult();
+    if (persist) saveScan();
   }
 
   function applyScale(event) {
@@ -850,6 +1054,7 @@ export function bindScanWorkspace() {
       if (activeAxes.length>1) activeAxes=activeAxes.filter(value=>value!==axis);
     } else activeAxes=[...activeAxes.slice(-1),axis];
     renderResult();
+    saveScan();
   });
   scanButtons('shift').forEach(input=>input.oninput=()=>{
     const axis=Number(input.dataset.scanShift);
@@ -857,6 +1062,7 @@ export function bindScanWorkspace() {
     axisOffset[axis]=Number(input.value)*bounds.extent*.55/100;
     renderResult();
   });
+  scanButtons('shift').forEach(input=>input.onchange=()=>saveScan());
   scanButtons('grid').forEach(input=>input.onchange=draw);
   scanButtons('reference').forEach(button=>button.onclick=()=>{
     referenceMode=button.dataset.scanReference;
@@ -891,7 +1097,11 @@ export function bindScanWorkspace() {
     void useVideo(file);
   };
   $('scan-finish').onclick=runScan;
-  $('scan-reset').onclick=$('scan-new').onclick=reset;
+  $('scan-reset').onclick=$('scan-new').onclick=clearDraftStorage;
+  const showScanTab=()=>document.querySelector('[data-capture="scan"]').click();
+  $('scan-resume').onclick=()=>{showScanTab();void restoreDraft();};
+  $('scan-discard').onclick=()=>{showScanTab();void clearDraftStorage();};
+  $('scan-test-sensors').onclick=testSensors;
   $('scan-scale').onsubmit=applyScale;
   $('scan-known').oninput=renderResult;
   $('scan-undo').onclick=()=>{
@@ -904,13 +1114,16 @@ export function bindScanWorkspace() {
   new ResizeObserver(draw).observe(canvas);
   new ResizeObserver(drawLive).observe(video);
   reset();
-  return {reset,canExport,entries:note=>scanExportEntries({sequence:sequence.slice(),model,poses,observations,
+  void findDraft();
+  return {canExport,entries:note=>scanExportEntries({sequence:sequence.slice(),model,poses,observations,
     references,factor,settings:{...captureSettings(),sensors:sensorsEnabled.checked},
     sensors:sensors.snapshot(firstTime),note}),pause:()=>{
     pauseReplay();
-    if (!stream && !opening) return;
+    stopSensorTest();
+    if (!stream && !opening) {renderCapture();return;}
     closeCamera();
-    status(frames.length>=3?'Kamera pozastavena. Zachycené záběry můžete vyhodnotit.':'Kamera pozastavena. Pro nový průjezd použijte Nový průjezd.');
+    saveScan();
+    status('Kamera pozastavena. Můžete pokračovat ve snímání nebo vyhodnotit uložené záběry.');
     renderCapture();
   }};
 }

@@ -99,11 +99,10 @@ export function scanTriangles(samples,step,intrinsics) {
   return triangles;
 }
 
-export function createScanFusion() {
-  const poses=new Map(), buckets=new Map(), samples=[], triangles=[], faces=new Set(), fusedFrames=new Set();
-  const imageSamples=[], observations=new Map(), evidence=new Map(), trackIds=new Map();
-  let first, voxel, joined=0, skipped=0, pruned=0;
-  let step=4;
+export function createScanFusion(checkpoint={}) {
+  const {poses=new Map(), buckets=new Map(), samples=[], triangles=[], faces=new Set(), fusedFrames=new Set(),
+    imageSamples=[], observations=new Map(), evidence=new Map(), trackIds=new Map()}=checkpoint;
+  let {first,voxel,joined=0,skipped=0,pruned=0,step=4}=checkpoint;
   const pointLimit=50000;
   function prune(final) {
     if (samples.length<24 || !voxel) return;
@@ -170,7 +169,7 @@ export function createScanFusion() {
       const transform=first?registerScanWindow(pairs):anchorTransform(views[0]);
       if (!transform) { skipped++;return; }
       joined++;
-      first??=views[0];
+      first??={width:views[0].width,height:views[0].height,intrinsics:views[0].intrinsics};
       views.forEach((view,i)=>{
         if (usable(view) && !poses.has(start+i)) poses.set(start+i,transformView(view,transform));
       });
@@ -241,6 +240,10 @@ export function createScanFusion() {
         }
       }
       if (joined%2===0 && samples.length>=400) prune(false);
+    },
+    checkpoint() {
+      return {poses,buckets,samples,triangles,faces,fusedFrames,imageSamples,observations,evidence,trackIds,
+        first,voxel,joined,skipped,pruned,step};
     },
     progress() { return {points:samples.length,pruned,joined,skipped,poses:trajectory()}; },
     finish() {

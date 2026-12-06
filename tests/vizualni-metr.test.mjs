@@ -844,3 +844,49 @@ test('scan ZIP links each camera frame to its original sensor readings and recor
   assert.deepEqual(manifest.frames[0].pose.sensorRotation,pose.sensorRotation);
   assert.deepEqual(read(manifest.sensorTelemetry).motion,raw.motion);
 });
+
+test('restored sensor samples keep their export indices and never provide a rotation across recording segments', async () => {
+  const {createScanSensors,sensorOrientationCandidates}=await import('../module-src/vizualni-metr/scan-sensors.mjs');
+  const host=new EventTarget();
+  host.DeviceOrientationEvent={};
+  let now=1000;
+  const sensors=createScanSensors(host,()=>now);
+  const orient=alpha=>{
+    const event=Object.assign(new Event('deviceorientation'),{alpha,beta:30,gamma:1});
+    Object.defineProperty(event,'timeStamp',{value:now});
+    host.dispatchEvent(event);
+  };
+  await sensors.start();
+  orient(10);
+  const before=sensors.sample(now);
+  const raw=sensors.snapshot(990);
+  sensors.restore(raw,500,before.segment);
+  assert.equal(sensors.sample(511),null);
+  await sensors.start();
+  now=1500;
+  orient(12);
+  const after=sensors.sample(now);
+  assert.equal(after.orientationIndex,1);
+  assert.deepEqual(sensorOrientationCandidates(before,after,view().extrinsics),[]);
+  assert.deepEqual(sensors.snapshot(500).orientation.map(row=>[row.timeMs,row.segment]),[[10,1],[1000,2]]);
+});
+
+test('fusion resumes a structured-cloned checkpoint with the same trajectory, observations and mesh', async () => {
+  const {createScanFusion}=await import('../module-src/vizualni-metr/scan-fusion.mjs');
+  const views=Array.from({length:6},(_,i)=>view(i*.10));
+  const synthetic=([anchor])=>{
+    const samples=Array.from({length:25},(_,id)=>({
+      xyz:[(id%5-2)*.045+anchor.extrinsics[3],(Math.floor(id/5)-2)*.045,3], x:(id%5+1)*.12,y:(Math.floor(id/5)+1)*.12,
+      support:3,trackId:id,viewIds:[0,1,2],tone:120
+    }));
+    return {samples,step:4};
+  };
+  const continuous=createScanFusion();
+  continuous.add(0,views.slice(0,5),synthetic);
+  const resumed=createScanFusion(structuredClone(continuous.checkpoint()));
+  continuous.add(2,views.slice(2),synthetic);
+  resumed.add(2,views.slice(2),synthetic);
+  const expected=continuous.finish();
+  assert.ok(expected.samples.length>3);
+  assert.deepEqual(resumed.finish(),expected);
+});

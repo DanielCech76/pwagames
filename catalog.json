@@ -236,7 +236,7 @@
     },
     {
       "id": "vizualni-metr",
-      "version": "1.17.0",
+      "version": "1.18.0",
       "apiVersion": 1,
       "minCoreVersion": "2.1.2",
       "maxCoreMajor": 2,
@@ -250,9 +250,9 @@
         "Senzory pohybu a orientace (při 3D skenu)"
       ],
       "fullscreen": false,
-      "manifest": "modules/vizualni-metr/1.17.0/manifest.json",
-      "manifestSha256": "93b5b4975167aa677e7d21dd49da1e2f8a0800853813f803361584b78cf1f759",
-      "size": 402525
+      "manifest": "modules/vizualni-metr/1.18.0/manifest.json",
+      "manifestSha256": "c59fac218c2ffde0d3f1a9e55e4d7ce44322c6991e7dbe71cd0da60897dca923",
+      "size": 418105
     }
   ]
 }

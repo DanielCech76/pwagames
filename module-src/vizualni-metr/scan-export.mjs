@@ -38,7 +38,7 @@ export async function scanExportEntries({sequence,model,poses,observations,refer
       selectedForGeometry:frame.geometryIndex!=null,geometryIndex:frame.geometryIndex,
       source:frame.source,qualityDecision:frame.decision,
       sensor:frame.sensor?{orientationIndex:frame.sensor.orientationIndex,motionIndex:frame.sensor.motionIndex,
-        screenAngle:frame.sensor.screenAngle}:null,pose:cameraPose(poses.get(frame.geometryIndex)??null)});
+        screenAngle:frame.sensor.screenAngle,segment:frame.sensor.segment}:null,pose:cameraPose(poses.get(frame.geometryIndex)??null)});
   }
   files['prulet.json']=utf8.encode(JSON.stringify({
     schema:1,moduleVersion:MODULE_VERSION,exportedAt:new Date().toISOString(),note,settings,unit,

@@ -35,7 +35,7 @@ function gyroStep([alpha,beta,gamma],seconds) {
 }
 
 export function createScanSensors(host=window,clock=()=>performance.now()) {
-  let orientation=[],motion=[],rot=identity,epoch=0,active=false,request=0,permissions={};
+  let orientation=[],motion=[],rot=identity,epoch=0,active=false,request=0,segment=0,orientationStart=0,motionStart=0,permissions={};
   const angle=()=>finite(host.screen?.orientation?.angle)??finite(host.orientation)??0;
   function eventTime(event) {
     const now=clock(), timestamp=event.timeStamp;
@@ -44,7 +44,7 @@ export function createScanSensors(host=window,clock=()=>performance.now()) {
   function onOrientation(event) {
     const angles=vector(event,['alpha','beta','gamma']);
     if (!angles.some(Number.isFinite)) return;
-    orientation.push({time:eventTime(event),angles,absolute:Boolean(event.absolute),screenAngle:angle()});
+    orientation.push({time:eventTime(event),angles,absolute:Boolean(event.absolute),screenAngle:angle(),segment});
   }
   function onMotion(event) {
     const rate=vector(event.rotationRate,['alpha','beta','gamma']);
@@ -60,7 +60,7 @@ export function createScanSensors(host=window,clock=()=>performance.now()) {
       rot=identity;
     }
     motion.push({time,rate,acceleration,includingGravity,interval:finite(event.interval),screenAngle,
-      rotation:complete(rate)?rot:null,epoch});
+      rotation:complete(rate)?rot:null,epoch,segment});
   }
   function detach() {
     host.removeEventListener('deviceorientation',onOrientation);
@@ -76,32 +76,45 @@ export function createScanSensors(host=window,clock=()=>performance.now()) {
   async function start() {
     stop();
     const id=request;
+    segment++;
+    orientationStart=orientation.length;
+    motionStart=motion.length;
     async function ask(eventClass) {
       if (!eventClass) return 'unavailable';
       if (typeof eventClass.requestPermission!=='function') return 'available';
       try { return await eventClass.requestPermission(); } catch { return 'denied'; }
     }
-    const [o,m]=await Promise.all([ask(host.DeviceOrientationEvent),ask(host.DeviceMotionEvent)]);
-    if (id!==request) return;
-    permissions={orientation:o,motion:m};
-    if (o==='available'||o==='granted') host.addEventListener('deviceorientation',onOrientation);
-    if (m==='available'||m==='granted') host.addEventListener('devicemotion',onMotion);
-    active=[o,m].some(value=>value==='available'||value==='granted');
+    permissions={};
+    const listen=async (key,eventClass,event,listener)=>{
+      const state=await ask(eventClass);
+      if (id!==request) return;
+      permissions[key]=state;
+      if (state==='available'||state==='granted') {
+        host.addEventListener(event,listener);
+        active=true;
+      }
+    };
+    await Promise.all([
+      listen('orientation',host.DeviceOrientationEvent,'deviceorientation',onOrientation),
+      listen('motion',host.DeviceMotionEvent,'devicemotion',onMotion)
+    ]);
   }
+
   function sample(time) {
     const o=orientation.at(-1), m=motion.at(-1), screenAngle=angle();
     const fresh=event=>event && time>=event.time && time-event.time<=maxLag;
-    const orientationIndex=fresh(o)?orientation.length-1:null;
-    const motionIndex=fresh(m)?motion.length-1:null;
+    const orientationIndex=orientation.length>orientationStart && fresh(o)?orientation.length-1:null;
+    const motionIndex=motion.length>motionStart && fresh(m)?motion.length-1:null;
     if (orientationIndex===null && motionIndex===null) return null;
     return {
-      orientationIndex,motionIndex,screenAngle,time,
+      orientationIndex,motionIndex,screenAngle,time,segment,
       orientation:orientationIndex!==null && complete(o.angles) && o.screenAngle===screenAngle?orientationRotation(o.angles):null,
       absolute:orientationIndex!==null?o.absolute:null,
       gyro:motionIndex!==null && m.screenAngle===screenAngle?m.rotation:null,
       gyroEpoch:motionIndex!==null?m.epoch:null,
       angularSpeed:motionIndex!==null && complete(m.rate)?Math.hypot(...m.rate):null,
-      acceleration:motionIndex!==null && complete(m.acceleration)?Math.hypot(...m.acceleration):null
+      acceleration:motionIndex!==null && complete(m.acceleration)?Math.hypot(...m.acceleration):null,
+      hasAcceleration:motionIndex!==null && [...m.acceleration,...m.includingGravity].some(Number.isFinite)
     };
   }
   function snapshot(origin) {
@@ -109,9 +122,22 @@ export function createScanSensors(host=window,clock=()=>performance.now()) {
     return {permissions:{...permissions},orientation:orientation.map(timed),
       motion:motion.map(({rotation,epoch,...entry})=>timed(entry))};
   }
-  return {start,stop,sample,snapshot,get active(){return active;},reset(){
-    stop();orientation=[];motion=[];permissions={};
-  }};
+  return {start,stop,sample,snapshot,get active(){return active;},
+    restore(data,origin,lastSegment) {
+      stop();
+      const retime=({timeMs,...entry})=>({time:origin+timeMs,...entry});
+      orientation=(data?.orientation??[]).map(retime);
+      motion=(data?.motion??[]).map(retime);
+      permissions=data?.permissions??{};
+      orientationStart=orientation.length;
+      motionStart=motion.length;
+      segment=lastSegment;
+    },
+    reset(){
+      stop();orientation=[];motion=[];permissions={};
+      orientationStart=motionStart=segment=0;
+    }
+  };
 }
 
 export function isSensorShake(sample) {
@@ -119,7 +145,7 @@ export function isSensorShake(sample) {
 }
 
 export function sensorOrientationCandidates(first,second,firstExtrinsics) {
-  if (!first || !second || first.screenAngle!==second.screenAngle) return [];
+  if (!first || !second || first.screenAngle!==second.screenAngle || first.segment!==second.segment) return [];
   let a,b,source;
   if (first.orientation && second.orientation && first.absolute===second.absolute) {
     a=first.orientation;b=second.orientation;source='deviceorientation';

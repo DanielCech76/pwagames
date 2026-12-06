@@ -1513,7 +1513,7 @@ for (const tab of document.querySelectorAll('[data-capture]')) tab.onclick = () 
   const mode = tab.dataset.capture;
   if (mode === captureMode && (mode === 'plane') === (measureMode === 'plane')) return;
   const wasScan = captureMode === 'scan';
-  if (wasScan) scan.reset();
+  if (wasScan) scan.pause();
   captureMode = mode;
   if (mode === 'plane' || measureMode === 'plane') setMode(mode === 'plane' ? 'plane' : 'camera');
   reset(!wasScan && mode !== 'scan');
@@ -2995,7 +2995,7 @@ document.addEventListener('visibilitychange', () => {
 const lifecycle = {
   start() { main.hidden = false; render(); },
   pause() { scan.pause(); stopCamera(); render(); },
-  stop() { scan.reset(); reset(); cancelAnalysis(); if (dialog.open) dialog.close(); if (exportDialog.open) exportDialog.close(); if ($('object-dialog').open) $('object-dialog').close(); main.hidden = true; },
+  stop() { scan.pause(); reset(); cancelAnalysis(); if (dialog.open) dialog.close(); if (exportDialog.open) exportDialog.close(); if ($('object-dialog').open) $('object-dialog').close(); main.hidden = true; },
 };
 if (host && window.parent !== window) host.register(lifecycle);
 else lifecycle.start();

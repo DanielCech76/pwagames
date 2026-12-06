@@ -166,7 +166,7 @@ async function scanMessage(data) {
   if (data.type==='scan-begin') {
     const started=performance.now();
     if (!session) await openSession();
-    streaming={fusion:createScanFusion(),preparation:performance.now()-started,first:true};
+    streaming={fusion:createScanFusion(data.checkpoint),preparation:performance.now()-started,first:!data.checkpoint};
     self.postMessage({type:'scan-ready'});
     return;
   }
@@ -195,7 +195,7 @@ async function scanMessage(data) {
     issue=error.message;
     streaming.fusion.add(start,[],reconstructScan);
   }
-  self.postMessage({type:'scan-window',start,count:frames.length,issue,...streaming.fusion.progress()});
+  self.postMessage({type:'scan-window',start,count:frames.length,issue,...streaming.fusion.progress(),checkpoint:streaming.fusion.checkpoint()});
 }
 
 self.onmessage=({data})=>{
