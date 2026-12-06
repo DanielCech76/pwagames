@@ -21,6 +21,7 @@
   <symbol id="i-plane" viewBox="0 0 24 24"><path d="M7 4h14l-4 16H3zM6 9h14m-15 6h13"/></symbol>
   <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1"/><path d="m3 17 6-5 4 3 3-4 5 5"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><path d="M7 4h10l4 16H3L7 4Zm4 0-1 16m3-16 1 16M5 11h14"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
   <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.5 2.6c-1.2.7-1.5 1.4-1.5 2.4m0 3h.01"/></symbol>
@@ -116,9 +117,23 @@
       <button id="segment-review" title="Stav kalibračních úseků" aria-label="Stav kalibračních úseků" aria-haspopup="dialog" hidden><svg><use href="#i-help"/></svg></button>
     </div>
     <div id="grid-controls" hidden>
-      <label for="grid-reference">Rovina mřížky</label><select id="grid-reference"></select>
+      <div class="area-header"><h3>Mřížky</h3><span id="grid-count"></span></div>
+      <div id="grid-list"></div>
+      <label for="grid-reference">Aktivní rovina</label><select id="grid-reference"></select>
       <label for="grid-edge">Prodloužená hrana nebo úsek</label><select id="grid-edge"></select>
       <p id="grid-note"></p>
+      <div class="actions"><button id="grid-line-new" type="button" class="primary"><svg><use href="#i-points"/></svg>Úsek v rovině</button></div>
+      <section id="grid-line-editor" aria-label="Úsek v rovině" hidden>
+        <div class="switch" aria-label="Směr úseku">
+          <button type="button" data-grid-direction="free">Volně</button>
+          <button type="button" data-grid-direction="x">Směr X</button>
+          <button type="button" data-grid-direction="y">Směr Y</button>
+        </div>
+        <p id="grid-line-result" role="status"></p>
+        <div class="actions"><button id="grid-line-cancel" type="button">Zpět</button>
+          <button id="grid-line-save" type="button" class="primary">Uložit úsek</button></div>
+      </section>
+      <div id="grid-line-list"></div>
     </div>
     <p id="area-review-note" role="status"></p>
     <div id="area-list"></div>
@@ -147,7 +162,12 @@
         <select id="range-select"></select>
         <button id="range-remove" type="button">Odebrat bod</button>
       </div>
-      <label for="range-known">Odhadnutá vzdálenost od kamery v cm</label>
+      <fieldset id="range-source">
+        <legend>Zdroj vzdálenosti</legend>
+        <label><input type="radio" name="range-source" value="measured"> Změřeno pásmem</label>
+        <label><input type="radio" name="range-source" value="estimated" checked> Odhad</label>
+      </fieldset>
+      <label id="range-known-label" for="range-known">Odhadnutá vzdálenost od kamery v cm</label>
       <input id="range-known" inputmode="decimal" autocomplete="off" placeholder="např. 180">
       <p id="range-draft-result" role="status"></p>
       <label class="range-switch"><input type="checkbox" id="range-enabled" checked> Použít hloubkovou kalibraci</label>
@@ -238,6 +258,7 @@
     <input id="validation-cm" inputmode="decimal" autocomplete="off" placeholder="Nepovinné">
     <p id="validation-hint"></p>
     <div id="validation-result" aria-live="polite"></div>
+    <button id="validation-calibrate" type="button" hidden disabled>Použít ke kalibraci</button>
   </section>
   <form method="dialog"><button class="primary">Zavřít</button></form>
 </dialog>

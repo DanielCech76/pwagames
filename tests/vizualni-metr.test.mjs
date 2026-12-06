@@ -6,7 +6,7 @@ import { snapEdge, snapRectangle } from '../module-src/vizualni-metr/edge-snap.m
 import { edgeReferenceQuality, preferredSurfaceSide } from '../module-src/vizualni-metr/edge-depth.mjs';
 import { calibrateSegments, combineScales } from '../module-src/vizualni-metr/calibration.mjs';
 import { createDepthMap } from '../module-src/vizualni-metr/depth-map.mjs';
-import { calibratePlane, cameraPointOnPlane, imageFromPlane, planeArea, planeEstimate, planeVanishingPoints, rectangleCameraDistance } from '../module-src/vizualni-metr/plane.mjs';
+import { calibratePlane, cameraPointOnPlane, imageFromPlane, planeArea, planeEstimate, planeVanishingPoints, projectPlaneSegment, rectangleCameraDistance } from '../module-src/vizualni-metr/plane.mjs';
 import { detectObjectArea, sampleArea } from '../module-src/vizualni-metr/area-detect.mjs';
 import { checkedInference, validIntrinsics } from '../module-src/vizualni-metr/camera-model.mjs';
 import test from 'node:test';
@@ -500,4 +500,33 @@ test('projects a metric grid with correct vanishing points and intersects a cali
   const xyz = cameraPointOnPlane(view, pose.cameraFrame, image);
   close(xyz[2], 2);
   assert.equal(cameraPointOnPlane(view, pose.cameraFrame, vx), null);
+});
+
+test('uses measured distance points over guesses and retains a guess when the measurement has no depth', () => {
+  const measured = { point: { x: .2, y: .1 }, meters: .8, source: 'measured' };
+  const estimated = { point: { x: .3, y: .1 }, meters: 1.5 };
+  const sample = point => ({ xyz: [0, 0, point.x === .2 ? .4 : .5] });
+  const result = calibrateRanges(sample, [estimated, measured], 3);
+  assert.equal(result.factor, 2);
+  assert.equal(result.source, 'measured');
+  assert.equal(result.segments[0].issue, 'measured-priority');
+  assert.equal(result.segments[0].accepted, false);
+  assert.equal(result.segments[1].accepted, true);
+  assert.equal(calibrateRanges(point => point.x === .2 ? null : sample(point), [estimated, measured]).factor, 3);
+});
+
+test('draws free and axis-constrained segments in an oblique plane without changing the source points', () => {
+  const plane = calibratePlane([{ x: .25, y: .3 }, { x: .7, y: .4 }, { x: .6, y: .8 }, { x: .2, y: .65 }], 1, .6);
+  const a = imageFromPlane(plane, .15, .12);
+  const b = imageFromPlane(plane, .55, .42);
+  const x = projectPlaneSegment(plane, [a, b], 'x');
+  const y = projectPlaneSegment(plane, [a, b], 'y');
+  close(x.meters, .4);
+  close(y.meters, .3);
+  close(projectPlaneSegment(plane, [a, b]).meters, .5);
+  close(x.coordinates[0].y, x.coordinates[1].y);
+  close(y.coordinates[0].x, y.coordinates[1].x);
+  assert.deepEqual(x.imagePoints[0], a);
+  assert.notDeepEqual(x.imagePoints[1], b);
+  assert.equal(projectPlaneSegment(plane, [a, a]), null);
 });

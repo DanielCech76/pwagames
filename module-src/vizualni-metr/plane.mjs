@@ -242,3 +242,16 @@ export function cameraPointOnPlane(view, cameraFrame, point) {
   const depth = dot(cameraFrame.center, cameraFrame.normal) / slope;
   return depth > 0 && Number.isFinite(depth) ? ray.map(value => value * depth) : null;
 }
+
+export function projectPlaneSegment(plane, points, direction = 'free') {
+  if (!plane || points.length !== 2) return null;
+  const [a, b] = points.map(point => projectOnPlane(plane, point));
+  if (!a || !b) return null;
+  const x = direction === 'y' ? a.x : b.x;
+  const y = direction === 'x' ? a.y : b.y;
+  const meters = Math.hypot(x - a.x, y - a.y);
+  if (!(meters > 1e-5)) return null;
+  const end = direction === 'free' ? points[1] : imageFromPlane(plane, x, y);
+  if (!end) return null;
+  return { meters, imagePoints: [points[0], end], coordinates: [{ x: a.x, y: a.y, z: 0 }, { x, y, z: 0 }] };
+}
