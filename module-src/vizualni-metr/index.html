@@ -125,9 +125,53 @@
           <span>Tahem otočíte, dvěma prsty přiblížíte.</span>
           <label class="scan-check"><input type="checkbox" id="scan-show-path" checked> Dráha kamery</label>
         </div>
+        <div id="scan-surface-options" hidden>
+          <div class="scan-row" role="group" aria-label="Pohled na model">
+            <button type="button" data-scan-preset="front">Zepředu</button>
+            <button type="button" data-scan-preset="iso">Šikmo</button>
+            <button type="button" data-scan-preset="top">Shora</button>
+          </div>
+          <label class="scan-check"><input type="checkbox" id="scan-textures" checked> Textury ze snímků</label>
+        </div>
         <div id="scan-layers" class="switch" aria-label="Vrstva 3D modelu" hidden>
-          <button type="button" data-scan-layer="mesh" aria-pressed="true">Síť ploch</button>
-          <button type="button" data-scan-layer="points" aria-pressed="false">Mračno bodů</button>
+          <button type="button" data-scan-layer="surface" aria-pressed="false">Rovné plochy</button>
+          <button type="button" data-scan-layer="mesh" aria-pressed="true">Síť skenu</button>
+          <button type="button" data-scan-layer="points" aria-pressed="false">Body</button>
+        </div>
+        <div id="scan-detail-tools" hidden>
+          <h3>Dosnímání detailu</h3>
+          <div class="scan-row">
+            <button type="button" id="scan-detail-choose" aria-pressed="false">Označit oblast</button>
+            <button type="button" id="scan-detail-start">Dosnímat oblast</button>
+          </div>
+          <label for="scan-detail-size">Velikost oblasti</label>
+          <input type="range" id="scan-detail-size" min="4" max="40" value="15">
+          <div id="scan-detail-active" hidden>
+            <div class="scan-detail-media">
+              <canvas id="scan-detail-guide" aria-label="Referenční snímek s označenou oblastí" hidden></canvas>
+              <video id="scan-detail-video" playsinline muted hidden aria-label="Živý náhled dosnímání"></video>
+            </div>
+            <div class="scan-row">
+              <button type="button" id="scan-detail-open">Zapnout kameru</button>
+              <button type="button" id="scan-detail-capture">Zachytit detail</button>
+              <button type="button" id="scan-detail-import">Přidat video</button>
+              <input type="file" id="scan-detail-file" accept="video/*" hidden>
+            </div>
+            <p id="scan-detail-count"></p>
+            <div class="scan-row">
+              <button type="button" id="scan-detail-run">Vypočítat detail</button>
+              <button type="button" id="scan-detail-cancel">Ukončit dosnímání</button>
+            </div>
+            <div id="scan-detail-compare" hidden>
+              <div class="scan-row" role="group" aria-label="Porovnání detailu">
+                <button type="button" id="scan-detail-before" aria-pressed="true">Před</button>
+                <button type="button" id="scan-detail-after" aria-pressed="false">Po</button>
+                <button type="button" class="primary" id="scan-detail-accept">Přijmout detail</button>
+              </div>
+            </div>
+          </div>
+          <button type="button" id="scan-detail-revert" hidden>Vrátit poslední změnu modelu</button>
+          <p id="scan-detail-status" role="status"></p>
         </div>
         <div id="scan-coordinates-panel" hidden>
           <div class="scan-row"><strong>Posun počátku O</strong><output id="scan-origin-values" aria-live="polite"></output></div>

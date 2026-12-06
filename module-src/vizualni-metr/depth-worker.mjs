@@ -1,3 +1,4 @@
+import { reconstructDetail } from './scan-detail.mjs';
 import { MODEL, RUNTIME_VERSION } from './depth-config.mjs';
 import { checkedInference } from './camera-model.mjs';
 import { aidScanViews, reconstructScan } from './scan-geometry.mjs';
@@ -108,6 +109,7 @@ async function analyze(frames) {
     try {
       return grays.map((gray, i) => ({
         width, height, gray, tracks:frames[i].tracks, sensor:frames[i].sensor,
+        textureKey:frames[i].textureKey,
         depth: output.predicted_depth.data.slice(i * size, (i + 1) * size),
         intrinsics: output.intrinsics.data.slice(i * 9, (i + 1) * 9),
         extrinsics: output.extrinsics.data.slice(i * 12, (i + 1) * 12)
@@ -198,7 +200,14 @@ async function scanMessage(data) {
   self.postMessage({type:'scan-window',start,count:frames.length,issue,...streaming.fusion.progress(),checkpoint:streaming.fusion.checkpoint()});
 }
 
+async function detailMessage({frames,anchors,region}) {
+  if (!session) await openSession();
+  progress('Zarovnávám nové záběry se scénou…');
+  const {views}=await analyze(frames);
+  self.postMessage({type:'detail-result',detail:reconstructDetail(views,anchors,region)});
+}
+
 self.onmessage=({data})=>{
-  const task=data.type?.startsWith('scan-')?scanMessage(data):analyzeFrames(data);
+  const task=data.type==='detail-scan'?detailMessage(data):data.type?.startsWith('scan-')?scanMessage(data):analyzeFrames(data);
   void task.catch(error=>self.postMessage({type:'error',message:error.message,code:error.code}));
 };

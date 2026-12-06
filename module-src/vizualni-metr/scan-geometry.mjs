@@ -9,8 +9,12 @@ const sub = (a,b) => a.map((n,i) => n-b[i]);
 const cross = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const dot = (a,b) => a.reduce((sum,n,i) => sum+n*b[i],0);
 
+const descriptionCache=new WeakMap();
+
 function describe(view) {
   const { gray, width, height } = view;
+  const known=descriptionCache.get(gray);
+  if (known?.width===width && known.height===height) return {...known,view,center:cameraCenter(view)};
   const stride = offsets.map(([x,y]) => x+y*width);
   const vectors = new Float32Array(gray.length*channels);
   const valid = new Uint8Array(gray.length);
@@ -30,6 +34,7 @@ function describe(view) {
       valid[index]=1;
     }
   }
+  descriptionCache.set(gray,{width,height,vectors,valid});
   return { view, vectors, valid, center:cameraCenter(view) };
 }
 
@@ -61,7 +66,8 @@ function matchAlongLine(setup,x,y,band=1) {
   const [lineX,lineY,lineC]=line;
   const horizontal=Math.abs(lineY)>=Math.abs(lineX);
   const end=(horizontal?b.width:b.height)-radius;
-  const scores=new Float32Array(end);
+  const scores=setup.scores??=new Float32Array(Math.max(b.width,b.height));
+  scores.fill(0,0,end);
   const vector=from.vectors, other=to.vectors;
   const index=start*channels;
   let best=-1, winner=-1, bestX, bestY;
@@ -80,7 +86,7 @@ function matchAlongLine(setup,x,y,band=1) {
       if (score>best) {best=score;winner=step;bestX=tx;bestY=ty;}
     }
   }
-  if (best<(band>1?.91:.89) || scores.some((score,i) => Math.abs(i-winner)>3 && score>best-.06)) return null;
+  if (best<(band>1?.91:.89) || scores.subarray(radius,end).some((score,i) => Math.abs(i+radius-winner)>3 && score>best-.06)) return null;
   return { x:bestX, y:bestY, score:best };
 }
 
@@ -261,7 +267,7 @@ export function aidScanViews(views) {
   });
 }
 
-export function reconstructScan(views,onProgress=()=>{}) {
+export function reconstructScan(views,onProgress=()=>{},crop=[0,0,1,1]) {
   if (views.length<3 || !usablePose(views[0])) return null;
   const [first,...rest]=[views[0],...views.slice(1).filter(usablePose)].map(describe);
   const pairs=rest.map(target=>refineScanPose(first,target)).map(target => [matchingSetup(first,target),matchingSetup(target,first)]).filter(([pair]) => pair.baseline>1e-8);
@@ -269,9 +275,11 @@ export function reconstructScan(views,onProgress=()=>{}) {
   const model={width,height,intrinsics,samples:[],views:1+pairs.length};
   if (pairs.length<2) return model;
   const step=Math.max(4,Math.round(Math.max(width,height)/78));
-  for (let y=radius;y<height-radius;y+=step) {
+  const [left,top,right,bottom]=crop;
+  const firstPixel=value=>Math.max(radius,radius+Math.ceil((value-radius)/step)*step);
+  for (let y=firstPixel(top*height);y<Math.min(height-radius,bottom*height);y+=step) {
     onProgress(y/height);
-    for (let x=radius;x<width-radius;x+=step) {
+    for (let x=firstPixel(left*width);x<Math.min(width-radius,right*width);x+=step) {
       const point=normalized(first.view,{x,y}), matches=[];
       for (const [forward,back] of pairs) {
         const hit=matchAlongLine(forward,x,y);
@@ -289,6 +297,7 @@ export function reconstructScan(views,onProgress=()=>{}) {
   // Persist feature identities seen during capture in addition to the regular surface samples.
   const tracked=pairs.map(([forward])=>({forward,byId:new Map(forward.to.view.tracks?.map(track=>[track.id,track]))}));
   for (const track of first.view.tracks??[]) {
+    if (track.x<left || track.x>right || track.y<top || track.y>bottom) continue;
     const matches=[];
     for (const {forward,byId} of tracked) {
       const current=byId.get(track.id);

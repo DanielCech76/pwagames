@@ -1,3 +1,4 @@
+import { faceNormal, faceTexture } from './scan-surfaces.mjs';
 import { createDepthMap, depthColor } from './depth-map.mjs';
 import { contain, distance } from './geometry.mjs';
 
@@ -145,20 +146,55 @@ function drawCoordinates(ctx,project,origin,step,grids,front,width,height) {
   ctx.fillText('O',x-11,y-11);
 }
 
-function drawMesh(ctx,faces,screenPoints,points) {
-  const skip=Math.max(1,Math.ceil(faces.length/30000));
+function drawPhotoTriangle(ctx,screen,{image,uv}) {
+  const [[u,v],[p,q],[r,s]]=uv, [[x,y],[a,b],[c,d]]=screen;
+  const det=(p-u)*(s-v)-(r-u)*(q-v);
+  if (Math.abs(det)<.01) return;
+  const xx=((a-x)*(s-v)-(c-x)*(q-v))/det;
+  const yx=((b-y)*(s-v)-(d-y)*(q-v))/det;
+  const xy=((p-u)*(c-x)-(r-u)*(a-x))/det;
+  const yy=((p-u)*(d-y)-(r-u)*(b-y))/det;
+  ctx.save();
+  ctx.beginPath();
+  screen.forEach(([px,py],index)=>index?ctx.lineTo(px,py):ctx.moveTo(px,py));
+  ctx.closePath();
+  ctx.clip();
+  ctx.transform(xx,yx,xy,yy,x-xx*u-xy*v,y-yx*u-yy*v);
+  ctx.drawImage(image,0,0);
+  ctx.restore();
+}
+
+function drawMesh(ctx,faces,screenPoints,points,material,angle,pitch) {
+  const skip=Math.max(1,Math.ceil(faces.length/3400));
+  const light=[-.36+Math.sin(angle)*.42,-.49-Math.sin(pitch)*.29,-.66];
   const order=faces.filter((_,index)=>index%skip===0).map(triangle=>{
     const projected=triangle.map(index=>screenPoints[index]);
     return {triangle,projected,depth:projected.reduce((sum,p)=>sum+p[2],0)};
   }).sort((a,b)=>b.depth-a.depth);
-  ctx.lineWidth=.55;
-  ctx.strokeStyle='#b8dcc059';
+  ctx.lineWidth=.6;
   for (const {triangle,projected} of order) {
-    const tone=triangle.reduce((sum,i)=>sum+points[i].tone,0)/3;
-    const shade=Math.round(tone*.38+61);
-    ctx.fillStyle='rgb('+shade+','+(shade+64)+','+(shade+44)+')';
+    const normal=faceNormal(triangle.map(i=>points[i].xyz));
+    if (!normal) continue;
+    const shade=Math.round(104+95*Math.min(1,Math.abs(normal.reduce((n,x,i)=>n+x*light[i],0))));
+    ctx.fillStyle='rgb('+shade+','+(shade+12)+','+(shade+17)+')';
+    ctx.strokeStyle=ctx.fillStyle;
     drawPath(ctx,projected,true);
+    if (material) {
+      const id=triangle.join(',');
+      if (!material.cache.has(id)) material.cache.set(id,faceTexture(triangle,points,material));
+      const texture=material.cache.get(id);
+      if (texture) drawPhotoTriangle(ctx,projected,texture);
+    }
   }
+}
+
+function drawDetailBox(ctx,region,project) {
+  const corners=Array.from({length:8},(_,mask)=>project(region.center.map((value,i)=>value+((mask&(1<<i))?1:-1)*region.half)));
+  ctx.lineWidth=1.5;
+  ctx.setLineDash([5,4]);
+  ctx.strokeStyle='#ffcb7d';
+  corners.forEach((p,index)=>[1,2,4].forEach(side=>{if (!(index&side)) drawPath(ctx,[p,corners[index|side]]);}));
+  ctx.setLineDash([]);
 }
 
 function drawCameraPath(ctx,project,poses,current) {
@@ -179,7 +215,7 @@ function drawCameraPath(ctx,project,poses,current) {
   }
 }
 
-export function paintScan(canvas,{image,layers,model,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,shown,source,mode,measurement,path,currentCamera}) {
+export function paintScan(canvas,{image,layers,model,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,shown,source,mode,measurement,path,currentCamera,surfaces,material,area}) {
   const w=canvas.clientWidth,h=canvas.clientHeight;
   if (!w || !h || !model) return null;
   const dpr=Math.min(2,window.devicePixelRatio || 1);
@@ -221,10 +257,12 @@ export function paintScan(canvas,{image,layers,model,bounds,selected,target,refe
     return {image:{x,y,width:fit.width,height:fit.height}};
   }
   const project=scanProjection({width:w,height:h,origin,extent:bounds.extent,zoom,angle,pitch});
-  const screenPoints=model.samples.map(sample=>project(sample.xyz));
+  const mesh=layer==='surface'?surfaces:null;
+  const meshPoints=mesh?.points??model.samples;
+  const screenPoints=meshPoints.map(sample=>project(sample.xyz));
   if (shown==='coords') drawCoordinates(ctx,project,origin,step,grids,false,w,h);
   const rendered=model.samples.map((sample,index)=>({sample,screen:screenPoints[index],id:index}));
-  const faces=layer==='mesh'?model.triangles??[]:[];
+  const faces=mesh?.faces??(layer==='mesh'?model.triangles??[]:[]);
   const covered=new Set(faces.flat());
   rendered.sort((a,b)=>b.screen[2]-a.screen[2]);
   ctx.globalAlpha=faces.length?.5:1;
@@ -235,7 +273,8 @@ export function paintScan(canvas,{image,layers,model,bounds,selected,target,refe
     ctx.fillRect(x-1,y-1,2.5,2.5);
   }
   ctx.globalAlpha=1;
-  if (faces.length) drawMesh(ctx,faces,screenPoints,model.samples);
+  if (faces.length) drawMesh(ctx,faces,screenPoints,meshPoints,material,angle,pitch);
+  if (area) drawDetailBox(ctx,area,project);
   if (shown==='coords') drawCoordinates(ctx,project,origin,step,grids,true,w,h);
   if (path?.length) drawCameraPath(ctx,project,path,currentCamera);
   ctx.setLineDash([4,3]);
@@ -264,5 +303,5 @@ export function paintScan(canvas,{image,layers,model,bounds,selected,target,refe
   }
   drawMarkers(ctx,vertices,mode==='area');
   if (mode!=='scale') showMeasurement(ctx,vertices,measurement,w,h);
-  return {rendered};
+  return {rendered,faces,screenPoints,meshPoints};
 }

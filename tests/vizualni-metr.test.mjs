@@ -890,3 +890,43 @@ test('fusion resumes a structured-cloned checkpoint with the same trajectory, ob
   assert.ok(expected.samples.length>3);
   assert.deepEqual(resumed.finish(),expected);
 });
+
+test('detail alignment uses three original cameras and rejects a conflicting anchor', async () => {
+  const {detailRegistration}=await import('../module-src/vizualni-metr/scan-detail.mjs');
+  const pose=position=>({position,extrinsics:[1,0,0,-position[0],0,1,0,-position[1],0,0,1,-position[2]]});
+  const region={center:[0,0,2],half:1};
+  const anchors=[[0,0,0],[.5,0,0],[0,.4,0]].map(pose);
+  const local=[[2,0,0],[3,0,0],[2,.8,0]].map(pose);
+  const valid=detailRegistration(local,anchors,region);
+  assert.ok(valid);
+  valid.point([3,0,4]).forEach((value,i)=>assert.ok(Math.abs(value-[.5,0,2][i])<1e-8));
+  assert.equal(detailRegistration([local[0],local[1],pose([1,-.8,0])],anchors,region),null);
+  assert.equal(detailRegistration(local.slice(0,2),anchors,region),null);
+});
+
+test('accepting a detail only replaces supported geometry inside its region', async () => {
+  const {mergeScanDetail}=await import('../module-src/vizualni-metr/scan-detail.mjs');
+  const point=xyz=>({xyz});
+  const model={samples:[[0,0,0],[.15,0,0],[.15,.15,0],[2,0,0],[2,.2,0],[2,.2,.2],[0,.7,0]].map(point),
+    triangles:[[0,1,2],[3,4,5]],imageSamples:[{id:0,x:1,y:2},{id:3,x:2,y:3}],
+    observations:[{index:4,points:[{id:0},{id:3}]}]};
+  const samples=Array.from({length:27},(_,i)=>point([i%3*.065,Math.floor(i/3)%3*.065,.012+Math.floor(i/9)*.01]));
+  const detail={aligned:true,samples,triangles:Array.from({length:9},(_,i)=>[i*3,i*3+1,i*3+2]),texturePoses:[]};
+  const after=mergeScanDetail(model,detail,{center:[0,0,0],half:.9});
+  assert.ok(after);
+  assert.equal(model.samples.length,7);
+  assert.ok(after.samples.includes(model.samples[3]));
+  assert.ok(after.samples.includes(model.samples[6]));
+  assert.ok(!after.samples.includes(model.samples[0]));
+  assert.equal(after.imageSamples.length,1);
+  assert.equal(after.samples[after.imageSamples[0].id],model.samples[3]);
+  assert.equal(mergeScanDetail(model,{...detail,aligned:false},{center:[0,0,0],half:.9}),null);
+});
+
+test('region selection picks the frontmost surface within a triangle', async () => {
+  const {pointOnScan}=await import('../module-src/vizualni-metr/scan-detail.mjs');
+  const screenPoints=[[0,0,3],[10,0,3],[0,10,3],[0,0,1],[10,0,1],[0,10,1]];
+  const meshPoints=screenPoints.map(xyz=>({xyz}));
+  const hit=pointOnScan(2,2,{faces:[[0,1,2],[3,4,5]],screenPoints,meshPoints,rendered:[]});
+  assert.deepEqual(hit,[2,2,1]);
+});

@@ -22,7 +22,7 @@ export function scanPly(model,unitScale=1) {
   }),...faces.map(face=>'3 '+face.join(' '))].join('\n')+'\n';
 }
 
-export async function scanExportEntries({sequence,model,poses,observations,references,factor,settings,sensors,note}) {
+export async function scanExportEntries({sequence,model,poses,observations,references,factor,settings,sensors,details,note}) {
   const files={};
   const utf8=new TextEncoder();
   const unit=factor?'m':'relative';
@@ -40,11 +40,19 @@ export async function scanExportEntries({sequence,model,poses,observations,refer
       sensor:frame.sensor?{orientationIndex:frame.sensor.orientationIndex,motionIndex:frame.sensor.motionIndex,
         screenAngle:frame.sensor.screenAngle,segment:frame.sensor.segment}:null,pose:cameraPose(poses.get(frame.geometryIndex)??null)});
   }
+  const detailFrames=[];
+  for (const pose of model?.texturePoses??[]) {
+    const image=details?.get(pose.textureKey);
+    if (!image) continue;
+    const path='detaily/'+pose.textureKey+'.jpg';
+    files[path]=await jpeg(image);
+    detailFrames.push({path,pose:cameraPose(pose)});
+  }
   files['prulet.json']=utf8.encode(JSON.stringify({
     schema:1,moduleVersion:MODULE_VERSION,exportedAt:new Date().toISOString(),note,settings,unit,
     sensorTelemetry:sensors?'senzory.json':null,
     poseConvention:'World to camera, row-major 3x4. Camera X right, Y down, Z forward. Origin at first selected camera. Intrinsics and observations refer to pose width/height; JPEG has same field of view.',
-    frames,referenceCalibration:{factor,pointsUnit:'relative',references},geometry:model?{
+    frames,detailFrames,referenceCalibration:{factor,pointsUnit:'relative',references},geometry:model?{
       samples:model.samples.length,triangles:model.triangles.length,pruned:model.pruned,joined:model.joined,skipped:model.skipped
     }:null
   },null,2));

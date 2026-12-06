@@ -44,6 +44,8 @@ export function createScanStore(factory=()=>indexedDB) {
             tracks:rows.result.filter(row=>row?.kind==='track'),
             checkpoint:rows.result.find(row=>row?.fusion),
             photo:rows.result.find(row=>row?.kind==='photo')?.value,
+            detail:rows.result.find(row=>row?.kind==='detail')?.value,
+            detailImages:rows.result.filter(row=>row?.kind==='detail-image'),
             result:rows.result.find(row=>row?.kind==='result')?.value,
             video:rows.result.find(row=>row?.kind==='video')?.value});
         };

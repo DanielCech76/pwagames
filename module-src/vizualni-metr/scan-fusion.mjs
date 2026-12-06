@@ -27,7 +27,7 @@ function viewRotation(view) {
   return [0,4,8].map(i=>Array.from(view.extrinsics.slice(i,i+3)));
 }
 
-function transformView(view, transform) {
+export function transformView(view, transform) {
   const center=transform.point(cameraCenter(view));
   const rows=viewRotation(view).map(row=>rotate(transform.rotation,row));
   return {extrinsics:rows.flatMap(row=>[...row,-dot(row,center)]),position:center,
@@ -57,6 +57,7 @@ export function registerScanWindow(pairs) {
     const scales=baselines.map(([a,b])=>dot(rotate(rotation,a),b)/dot(a,a)).filter(scale=>scale>0);
     if (!scales.length || scales.length<.7*baselines.length) continue;
     const scale=median(scales);
+    if (!Number.isFinite(scale)) continue;
     const shifts=positions.map(({a,b})=>sub(b,mul(rotate(rotation,a),scale)));
     const shift=axes.map((_,i)=>median(shifts.map(value=>value[i])));
     const point=value=>add(mul(rotate(rotation,value),scale),shift);
@@ -65,7 +66,7 @@ export function registerScanWindow(pairs) {
       distance(rotate(rotation,toWorldDirection(local,axis)),toWorldDirection(global,axis))))));
     const error=positionError+orientationError;
     if (positionError>.21 || orientationError>.19 || !Number.isFinite(error)) continue;
-    if (!best || error<best.error) best={rotation,point,error};
+    if (!best || error<best.error) best={rotation,point,error,scale};
   }
   return best;
 }

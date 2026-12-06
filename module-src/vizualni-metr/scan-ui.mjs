@@ -1,3 +1,6 @@
+import { pointOnScan } from './scan-detail.mjs';
+import { bindScanDetail } from './scan-detail-ui.mjs';
+import { scanSurfaces, scanTextureSources } from './scan-surfaces.mjs';
 import { INPUT_LONG_EDGE } from './depth-config.mjs';
 import { depthPoint, distance } from './geometry.mjs';
 import { decodedFrame, frameQuality, grabScanFrame, scanFrameChange, scanCaptureSettings, scanTrackingFrame } from './scan-capture.mjs';
@@ -50,11 +53,39 @@ export function bindScanWorkspace() {
   let pinch;
   let mode='range', shown='depth', source='scan', selected=[], angle=-.5, pitch=-.34, gesture, projection;
   let hint='', keyboardPoint={x:.5,y:.5};
-  const canExport=()=>sequence.length>0 && !captureTimer && !importJob && !worker;
+  const canExport=()=>sequence.length>0 && !captureTimer && !importJob && !worker && !detail.working && !detail.capturing;
   const reportExportState=()=>{if (!root.hidden) $('export').disabled=!canExport();};
   const visible=(id,yes)=>{$(id).hidden=!yes;};
   const scanButtons=(key)=>root.querySelectorAll('[data-scan-'+key+']');
   const pressed=(key,value)=>scanButtons(key).forEach(button=>button.setAttribute('aria-pressed',String(button.getAttribute('data-scan-'+key)===value)));
+
+  let surfaceCache=new WeakMap(), materialCache=new WeakMap();
+  const detail=bindScanDetail({
+    base:()=>model,
+    records:()=>sequence,
+    bounds:()=>bounds,
+    refresh:renderResult,
+    persist(state,entries,replacement){
+      const writes=[['detail',{kind:'detail',value:state}],...entries];
+      if (replacement) writes.push(['result',{kind:'result',value:replacement}]);
+      saveScan(writes,false);
+    },
+    apply(replacement) {
+      model=replacement;
+      layers=scanDepthLayers(model,photoView,factor,photoFactor);
+      observations=new Map(model.observations?.map(entry=>[entry.index,entry.points]));
+      projectionCache.clear();
+      surfaceCache=new WeakMap();
+      materialCache=new WeakMap();
+      clearDraft();
+    }
+  });
+
+  function presentation(current) {
+    if (!surfaceCache.has(current)) surfaceCache.set(current,scanSurfaces(current,bounds.extent));
+    if (!materialCache.has(current)) materialCache.set(current,{...scanTextureSources(current,sequence,detail.assets),cache:new Map()});
+    return {surfaces:surfaceCache.get(current),material:$('scan-textures').checked?materialCache.get(current):null};
+  }
 
   function status(message='',work=false,portion) {
     const label=$('scan-status');
@@ -149,6 +180,7 @@ export function bindScanWorkspace() {
       activeAxes=state.activeAxes??activeAxes;
       if (state.phase==='result') {
         completeScan(result,false);
+        if (model) await detail.restore(loaded.detail,loaded.detailImages);
         if (state.pipelineError) status(state.pipelineError+' Průlet a diagnostický export jsou dostupné.');
         updateReferences(false);
       } else {
@@ -289,6 +321,10 @@ export function bindScanWorkspace() {
     closeCamera();
     sensors.reset();
     stopSensorTest();
+    previous=model=bounds=layers=photoView=factor=photoFactor=target=null;
+    detail.reset();
+    surfaceCache=new WeakMap();
+    materialCache=new WeakMap();
     draftId=checkpoint=importState=null;
     sensorFrames=shakeFrames=0;
     frames=[];
@@ -314,7 +350,6 @@ export function bindScanWorkspace() {
     $('scan-live-geometry').textContent='';
     $('scan-sensor-usage').textContent='';
     if (saving) $('scan-save-status').textContent='';
-    previous=model=bounds=layers=photoView=factor=photoFactor=target=null;
     references=[];fit=null;editingReference=null;nextReference=1;referenceMode='segment';
     activeAxes=[0,2];axisOffset=[0,0,0];zoom=1;layer='mesh';
     pointers.clear();pinch=null;
@@ -525,7 +560,7 @@ export function bindScanWorkspace() {
       model=result;
       bounds=scanBounds(model);
       layers=scanDepthLayers(model,photoView);
-      layer=model.triangles?.length?'mesh':'points';
+      layer=model.triangles?.length?'surface':'points';
       observations=new Map(result.observations?.map(entry=>[entry.index,entry.points]));
       retainPoses(result.poses);
     } else {
@@ -616,6 +651,7 @@ export function bindScanWorkspace() {
     }
   }
 
+  const inferenceImages=new WeakMap();
   function windowFrames(images,start) {
     const first=frames[0], ratio=INPUT_LONG_EDGE/Math.max(first.width,first.height);
     const width=Math.max(28,Math.round(first.width*ratio/14)*14),height=Math.max(28,Math.round(first.height*ratio/14)*14);
@@ -624,9 +660,14 @@ export function bindScanWorkspace() {
     input.height=height;
     const context=input.getContext('2d',{willReadFrequently:true});
     return images.map((image,index)=>{
-      context.drawImage(image,0,0,width,height);
+      let pixels=inferenceImages.get(image);
+      if (!pixels) {
+        context.drawImage(image,0,0,width,height);
+        pixels=context.getImageData(0,0,width,height).data;
+        inferenceImages.set(image,pixels);
+      }
       const record=sequence.find(frame=>frame.geometryIndex===start+index);
-      return {width,height,data:context.getImageData(0,0,width,height).data,tracks:record?.track?.points,sensor:record?.sensor};
+      return {width,height,data:pixels.slice(),tracks:record?.track?.points,sensor:record?.sensor};
     });
   }
 
@@ -640,6 +681,7 @@ export function bindScanWorkspace() {
         worker.postMessage({type:'scan-batch',frames:input,start:nextWindow},input.map(frame=>frame.data.buffer));
         working=true;
         sentUntil=last;
+        frames.slice(nextWindow,nextWindow+2).forEach(image=>inferenceImages.delete(image));
         nextWindow+=2;
         touchWatchdog();
       } catch {
@@ -743,7 +785,10 @@ export function bindScanWorkspace() {
     const origin=scanOrigin();
     const grids=[...root.querySelectorAll('[data-scan-grid]')].map(input=>input.checked);
     const step=factor>0 ? .5/factor : bounds.extent/8;
-    projection=paintScan(canvas,{image:frames[0],layers,model,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,
+    const current=shown==='model'?(detail.candidate??model):model;
+    const appearance=shown==='depth'?{}:presentation(current);
+    projection=paintScan(canvas,{image:frames[0],layers,model:current,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,
+      ...appearance,area:shown==='model'?detail.area:null,
       shown,source,mode,measurement:mode==='range'?$('scan-corrected').textContent:$('scan-measurement').textContent,
       path:$('scan-show-path').checked?model.poses:null,currentCamera:sequence[replayIndex]?.geometryIndex});
   }
@@ -770,6 +815,11 @@ export function bindScanWorkspace() {
     const isDepth=shown==='depth', isRange=mode==='range', isScale=mode==='scale';
     visible('scan-orbit',!isDepth);
     visible('scan-layers',!isDepth);
+    visible('scan-surface-options',!isDepth);
+    visible('scan-detail-tools',shown==='model');
+    detail.setReadOnly(shown!=='model');
+    if (shown==='model') detail.render();
+    reportExportState();
     visible('scan-coordinates-panel',shown==='coords');
     visible('scan-source',isDepth);
     visible('scan-spectrum',isDepth);
@@ -782,8 +832,10 @@ export function bindScanWorkspace() {
     pressed('mode',mode);
     pressed('layer',layer);
     pressed('reference',referenceMode);
-    $('scan-view-label').textContent=!isDepth?(layer==='mesh'?'Síť ploch':'Mračno bodů'):source==='photo'?'Odhad z fotky':'Po 3D korekci';
+    $('scan-view-label').textContent=!isDepth?({surface:'Rovné plochy',mesh:'Síť skenu',points:'Mračno bodů'}[layer]):source==='photo'?'Odhad z fotky':'Po 3D korekci';
     root.querySelector('[data-scan-layer="mesh"]').disabled=!model.triangles?.length;
+    root.querySelector('[data-scan-layer="surface"]').disabled=!model.triangles?.length;
+    $('scan-textures').disabled=layer==='points';
     $('scan-known-label').textContent=referenceMode==='range'?'Známá vzdálenost bodu od výchozí kamery v cm':
       'Známá délka mezi dvěma body v cm';
     const meterLabels=factor && (source==='scan' || photoFactor);
@@ -933,6 +985,16 @@ export function bindScanWorkspace() {
 
   function pick(x,y) {
     if (!projection) return;
+    if (shown==='model' && detail.comparing) return;
+    if (shown==='model' && detail.selecting) {
+      const areaPoint=pointOnScan(x,y,projection);
+      if (areaPoint) detail.select(areaPoint);
+      else {
+        hint='Klepněte na viditelnou část modelu.';
+        renderResult();
+      }
+      return;
+    }
     if (projection.image) {
       const image=projection.image, u=(x-image.x)/image.width,v=(y-image.y)/image.height;
       if (u>=0 && u<=1 && v>=0 && v<=1) addTarget(closestScanSample(model,u,v),u,v);
@@ -1029,6 +1091,7 @@ export function bindScanWorkspace() {
   scanButtons('view').forEach(button=>button.onclick=()=>{
     pauseReplay();
     shown=button.dataset.scanView;
+    if (shown!=='model') detail.pause();
     renderResult();
   });
   scanButtons('source').forEach(button=>button.onclick=()=>{
@@ -1041,6 +1104,11 @@ export function bindScanWorkspace() {
     clearDraft();
     hint='';
     renderResult();
+  });
+  $('scan-textures').onchange=draw;
+  scanButtons('preset').forEach(button=>button.onclick=()=>{
+    [angle,pitch]={front:[0,0],iso:[-.5,-.34],top:[0,-Math.PI/2]}[button.dataset.scanPreset];
+    draw();
   });
   scanButtons('turn').forEach(button=>button.onclick=()=>{angle+=Number(button.dataset.scanTurn)*.25;draw();});
   scanButtons('zoom').forEach(button=>button.onclick=()=>changeZoom(zoom*1.25**Number(button.dataset.scanZoom)));
@@ -1117,7 +1185,8 @@ export function bindScanWorkspace() {
   void findDraft();
   return {canExport,entries:note=>scanExportEntries({sequence:sequence.slice(),model,poses,observations,
     references,factor,settings:{...captureSettings(),sensors:sensorsEnabled.checked},
-    sensors:sensors.snapshot(firstTime),note}),pause:()=>{
+    sensors:sensors.snapshot(firstTime),details:detail.assets,note}),pause:()=>{
+    detail.pause();
     pauseReplay();
     stopSensorTest();
     if (!stream && !opening) {renderCapture();return;}
