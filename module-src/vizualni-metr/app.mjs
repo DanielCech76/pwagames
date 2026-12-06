@@ -7,7 +7,7 @@ import { snapEdge, snapRectangle } from './edge-snap.mjs';
 import { edgeReferenceQuality, preferredSurfaceSide } from './edge-depth.mjs';
 import { calibrateSegments, calibratedEstimate } from './calibration.mjs';
 import { createDepthMap } from './depth-map.mjs';
-import { calibratePlane, cameraPointOnPlane, imageFromPlane, planeArea, planeEstimate, planeVanishingPoints, projectOnPlane, rectangleCameraDistance } from './plane.mjs';
+import { calibratePlane, cameraPointOnPlane, imageFromPlane, planeArea, planeEstimate, planeVanishingPoints, projectOnPlane, projectPlaneSegment, rectangleCameraDistance } from './plane.mjs';
 import { depthPoint, referenceQuality, repeatsReference, seriesPoint, suggestCorrespondence } from './geometry.mjs';
 import { imageBox, initialView, MAX_ZOOM, zoomAt } from './viewport.mjs';
 import { exportEntries, snapshotFrame } from './export.mjs';
@@ -38,6 +38,10 @@ let priorMeasureMode;
 let gridVisible = false;
 let gridId;
 let gridEdge = '';
+const gridSettings = new Map();
+let gridLines = [];
+let gridDraft;
+let promoteRange = false;
 let localReferenceId;
 let surfaceParts = [];
 const surfaceActive = () => measureMode === 'plane' && planeTool === 'area' && !scaling && !reviewingAreas;
@@ -339,6 +343,10 @@ function reset(keepCamera = false) {
   editorFromWorkspace = gridVisible = false;
   priorMeasureMode = gridId = localReferenceId = undefined;
   gridEdge = '';
+  gridSettings.clear();
+  gridLines = [];
+  gridDraft = undefined;
+  promoteRange = false;
   overlayCache = calibrationCache = areaCache = undefined;
   comparisonCache = new WeakMap();
   pointers.clear();
@@ -598,8 +606,11 @@ function paint() {
         top: rect.top - sceneRect.top, bottom: rect.bottom - sceneRect.top };
     });
   if (reviewingAreas) {
-    if (gridVisible) paintGrid();
-    paintAreas();
+    if (gridVisible) {
+      for (const reference of planeReferences.filter(item => gridSettings.get(item.id)?.visible)) paintGrid(reference);
+      if (gridDraft) paintGridLine(gridDraft, true);
+    }
+    if (!gridDraft) paintAreas();
   }
   if (reviewingAreas) return;
   if (surfaceActive()) {
@@ -774,6 +785,9 @@ function render() {
     }
     const calibration = calibrations();
     const { useSeries, best, automatic, applied } = resultChoice(result, calibration);
+    const rangeFit = applied && (useSeries ? rangeCalibrations().multi : rangeCalibrations().one);
+    const rangeMethod = rangeReferences.length ?
+      rangeFit?.source === 'measured' ? ' · kalibrace podle pásma' : ' · přibližná ruční kalibrace' : ' · uložený profil scény';
     if (applied) $('range-comparison').textContent = 'Automatický odhad ' +
       (automatic?.meters != null ? formatted(automatic.meters) : 'bez měřítka');
     else if (effectiveRanges().length && rangeEnabled && !rangeCalibrations().one?.factor && !rangeCalibrations().multi?.factor) {
@@ -782,7 +796,7 @@ function render() {
     $('distance').textContent = best?.meters != null ? formatted(best.meters) : '—';
     $('method').textContent = best?.meters != null ?
       best.localReferenceId ? 'Lokální odhad z referenční roviny' :
-      (useSeries ? 'Série' : 'Jeden snímek') + (applied ? rangeReferences.length ? ' · přibližná ruční kalibrace' : ' · uložený profil scény' :
+      (useSeries ? 'Série' : 'Jeden snímek') + (applied ? rangeMethod :
         !useSeries && calibration.one?.object ? ' · ' + (areaCalibration().used > 1 ? 'více známých předmětů' : 'známý předmět') : ' · známý rozměr') :
       best?.scaleIssue === 'disagreement' ? 'Kalibrační úseky se neshodují.' :
       best?.scaleIssue ? 'Zkontrolujte měřítko. Kalibrační body jsou nespolehlivé.' :
@@ -792,7 +806,7 @@ function render() {
       failed && !single ? 'Vzdálenost nelze určit.' : 'Čekám na hloubku vybraného místa.';
     const notes = [];
     if (applied && best.rangeUncertain) {
-      const fit = useSeries ? rangeCalibrations().multi : rangeCalibrations().one;
+      const fit = rangeFit;
       notes.push(fit.segments.filter(item => item.accepted).length === 1 ?
         'Vyšší nejistota: kalibrace vychází z jediného bodu.' :
         'Vyšší nejistota: největší odchylka kalibračního bodu ' + times.format(fit.largestDeviation * 100) + ' %.');
@@ -841,8 +855,8 @@ function showLoupe(point) {
 
 const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const separation = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const activePoints = () => scaling ? anchors : surfaceActive() ? surfacePoints : points;
-const pointLimit = () => rangeEditing ? 1 : scaling ? (measureMode === 'plane' ? 4 : 2) : measureMode === 'camera' ? 1 : surfaceActive() ? 12 : 2;
+const activePoints = () => gridDraft ? gridDraft.points : scaling ? anchors : surfaceActive() ? surfacePoints : points;
+const pointLimit = () => gridDraft ? 2 : rangeEditing ? 1 : scaling ? (measureMode === 'plane' ? 4 : 2) : measureMode === 'camera' ? 1 : surfaceActive() ? 12 : 2;
 
 function startPinch() {
   const [a, b] = pointers.values();
@@ -872,7 +886,8 @@ marks.onpointerdown = event => {
     paint();
     return;
   }
-  const index = reviewingAreas ? -1 : activePoints().findIndex(point => separation(position,
+  const handles = gridDraft && gridLineProjection(gridDraft)?.imagePoints || activePoints();
+  const index = reviewingAreas && !gridDraft ? -1 : handles.findIndex(point => separation(position,
     { x: box.x + point.x * box.width, y: box.y + point.y * box.height }) <= (surfaceActive() ? 14 : 23));
   gesture = { kind: 'tap', id: event.pointerId, origin: position, index, box, zoom: view.zoom };
 };
@@ -910,7 +925,9 @@ function endPointer(event, commit) {
     const position = localPoint(event);
     if (gesture.kind === 'tap' && separation(position, gesture.origin) < 6 && commit) {
       const point = pointAt(position);
-      if (point && reviewingAreas) {
+      if (point && gridDraft) {
+        if (gesture.index < 0) addPoint(point);
+      } else if (point && reviewingAreas) {
         const area = planeReferences.find(reference => {
           const label = areaLabelPoint(reference);
           return separation(position, label) < 22 || projectOnPlane(reference.calibration, point)?.outside === false;
@@ -956,7 +973,7 @@ marks.addEventListener('wheel', event => {
 
 marks.onkeydown = event => {
   const active = activePoints();
-  if (reviewingAreas) return;
+  if (reviewingAreas && !gridDraft) return;
   if (surfaceActive() && ['Delete', 'Backspace'].includes(event.key) && selectedVertex >= 0) {
     event.preventDefault();
     removeVertex(selectedVertex);
@@ -975,9 +992,11 @@ marks.onkeydown = event => {
       return;
     }
     if (active.length >= max) active.length = 0;
-    const defaults = max === 4 ? [{ x: .35, y: .35 }, { x: .65, y: .35 },
+    const grid = gridDraft && gridReference();
+    const defaults = grid ? [imageFromPlane(grid.calibration, 0, 0),
+      imageFromPlane(grid.calibration, grid.calibration.widthMeters, grid.calibration.heightMeters)] : max === 4 ? [{ x: .35, y: .35 }, { x: .65, y: .35 },
       { x: .65, y: .65 }, { x: .35, y: .65 }] : [{ x: .5, y: .5 }, { x: .62, y: .5 }];
-    active.push(defaults[active.length]);
+    if (defaults[active.length]) active.push(defaults[active.length]);
     anchorsChanged(true);
     render();
     return;
@@ -1046,6 +1065,7 @@ $('export-form').onsubmit = async event => {
     note: $('export-notes').value.trim(),
     settings: { captureMode, measurementMode: measureMode, zoom: view.zoom, panCssPixels: { x: view.x, y: view.y },
       dimensionLabels: showDimensions, planeTool, gridVisible, gridId: gridId ?? null, localReferenceId: localReferenceId ?? null,
+      grids: planeReferences.map(reference => ({ referenceId: reference.id, ...settingsForGrid(reference) })),
       viewportCssPixels: { width: stage.clientWidth, height: stage.clientHeight }, pixelRatio: window.devicePixelRatio || 1 },
     coordinateSystem: 'Normalized x,y on the full first frame, origin top left',
     measurements,
@@ -1057,7 +1077,9 @@ $('export-form').onsubmit = async event => {
     rangeCalibration: { enabled: rangeEnabled, references: rangeReferences,
       effectiveReferences: effectiveRanges(), profileName: appliedScene?.name ?? null,
       single: rangeCalibrations().one, series: rangeCalibrations().multi,
-      draft: rangeEditing ? { point: anchors[0] ?? null, inputCentimeters: $('range-known').value } : null },
+      draft: rangeEditing ? { point: anchors[0] ?? null, inputCentimeters: $('range-known').value, source: rangeSource() } : null },
+    gridSegments: gridLines.map(line => ({ ...line, projection: gridLineProjection(line) })),
+    gridSegmentDraft: gridDraft ? { ...gridDraft, projection: gridLineProjection(gridDraft) } : null,
     scaleDraft: scaling && !rangeEditing && measureMode !== 'plane' ? {
       inputCentimeters: $('known').value, segmentIndex: editingSegment, frameIndex: calibrationView, points: focusPoints(anchors), quality: draftQuality(), snapProposal, surfaceSide
     } : null,
@@ -1140,8 +1162,25 @@ $('compare').onclick = () => {
   $('validation-hint').textContent = !ready ? 'Nejprve označte měřicí body.' : repeated ?
     'Tento bod nebo úsek už slouží ke kalibraci. Pro kontrolu označte jiný cíl.' :
     'Zadejte hodnotu z pásma. Slouží ke kontrole odhadu a nemění měřítko.';
+  const promote = $('validation-calibrate');
+  promote.hidden = mode !== 'camera';
+  promote.onclick = () => {
+    const saved = validation.camera;
+    if (promote.disabled || !saved || saved.key !== JSON.stringify(points)) return;
+    dialog.close();
+    beginCalibrationEditor();
+    rangeEditing = scaling = true;
+    calibrationView = 0;
+    loadRange(rangeReferences.length, points[0]);
+    promoteRange = true;
+    $('range-known').value = saved.input;
+    $('range-source').querySelector('[value="measured"]').checked = true;
+    render();
+  };
   function updateValidation() {
     const meters = metersFrom('validation-cm');
+    const valid = !input.disabled && meters > 0 && Number.isFinite(meters);
+    promote.disabled = !valid || mode !== 'camera' || !single || !depthPoint(single.views[0], points[0]);
     if (input.disabled || !(meters > 0) || !Number.isFinite(meters)) {
       if (!input.disabled) validation[mode] = null;
       summary.textContent = '';
@@ -1439,10 +1478,16 @@ $('flip-surface').onclick = () => {
   render();
 };
 
+const rangeSource = () => $('range-source').querySelector(':checked').value;
+
 function renderRangeEditor() {
+  $('range-known-label').textContent = rangeSource() === 'measured' ?
+    'Skutečná vzdálenost od kamery v cm' : 'Odhadnutá vzdálenost od kamery v cm';
+  $('range-save').textContent = promoteRange ? 'Použít ke kalibraci' : 'Uložit bod';
   const menu = $('range-select');
   menu.replaceChildren(...rangeReferences.map((item, i) =>
-    new Option('Bod ' + (i + 1) + ' · ' + times.format(item.meters * 100) + ' cm', i)),
+    new Option('Bod ' + (i + 1) + ' · ' + times.format(item.meters * 100) + ' cm · ' +
+      (item.source === 'measured' ? 'pásmo' : 'odhad'), i)),
     new Option('Přidat nový bod', rangeReferences.length));
   menu.value = String(rangeIndex);
   $('range-remove').disabled = rangeIndex >= rangeReferences.length;
@@ -1474,11 +1519,12 @@ function renderRangeEditor() {
     const row = document.createElement('p');
     const before = item.automaticMeters != null ? formatted(item.automaticMeters) : 'bez měřítka';
     const after = item.calibratedMeters != null ? formatted(item.calibratedMeters) : 'bez výsledku';
-    row.textContent = 'Bod ' + (item.index + 1) + ' · zadáno ' + times.format(item.meters * 100) +
+    row.textContent = 'Bod ' + (item.index + 1) + (item.source === 'measured' ? ' · pásmo ' : ' · odhad ') + times.format(item.meters * 100) +
       ' cm · automaticky ' + before + ' · po kalibraci ' + after +
       (item.accepted ? ' · odchylka ' + (item.deviation > 0 ? '+' : '') + times.format(item.deviation * 100) + '%' +
         (item.highDeviation ? ' · vyšší nejistota' : '') :
-        item.issue === 'depth' ? ' · chybí hloubka' : ' · neplatná vzdálenost');
+        item.issue === 'measured-priority' ? ' · přednost mají hodnoty z pásma' :
+          item.issue === 'depth' ? ' · chybí hloubka' : ' · neplatná vzdálenost');
     return row;
   }) ?? [];
   if (fitted?.factor && fitted.uncertain) {
@@ -1490,10 +1536,12 @@ function renderRangeEditor() {
 }
 
 function loadRange(index, point = null) {
+  promoteRange = false;
   rangeIndex = index;
   const saved = rangeReferences[index];
   const initial = saved?.point ?? point;
   anchors = initial ? [{ ...initial }] : [];
+  $('range-source').querySelector(saved?.source === 'measured' ? '[value="measured"]' : '[value="estimated"]').checked = true;
   $('range-known').value = saved ? String(saved.meters * 100).replace('.', ',') : '';
 }
 
@@ -1509,6 +1557,7 @@ $('range-select').onchange = event => {
   render();
 };
 $('range-known').oninput = renderRangeEditor;
+$('range-source').onchange = renderRangeEditor;
 $('range-enabled').onchange = event => {
   rangeEnabled = event.target.checked;
   render();
@@ -1519,6 +1568,7 @@ $('range-remove').onclick = () => {
   render();
 };
 $('range-back').onclick = () => {
+  promoteRange = false;
   rangeEditing = scaling = false;
   finishCalibrationEditor();
   if (!busy) status();
@@ -1535,9 +1585,15 @@ $('range-form').onsubmit = event => {
     status('Tento bod již slouží ke kalibraci. Upravte ho v nabídce kalibračních bodů.');
     return;
   }
+  const source = rangeSource();
   rangeReferences = rangeReferences.toSpliced(rangeIndex, rangeIndex < rangeReferences.length ? 1 : 0,
-    { point: { ...point }, meters });
-  log('range', 'Bod ' + (rangeIndex + 1) + ' · přibližně ' + times.format(meters * 100) + ' cm');
+    { point: { ...point }, meters, source });
+  if (promoteRange) {
+    rangeEnabled = true;
+    validation.camera = null;
+  }
+  log('range', 'Bod ' + (rangeIndex + 1) + (source === 'measured' ? ' · pásmo ' : ' · přibližně ') +
+    times.format(meters * 100) + ' cm');
   if (!busy) status();
   loadRange(rangeIndex);
   render();
@@ -1578,7 +1634,7 @@ function renderObjectComparison(measuring) {
   const panel = $('plane-object-result');
   const comparison = measuring && planeReference ? comparisonFor(planeReference) : null;
   const pose = comparison?.pose;
-  panel.hidden = !measuring || !planeReference || !single;
+  panel.hidden = !measuring || !planeReference || !single || gridVisible;
   if (panel.hidden) return;
   $('object-center-title').textContent = planeReference.name ?
     'Střed předmětu „' + planeReference.name + '“ od kamery' : 'Střed obdélníku od kamery';
@@ -1987,15 +2043,77 @@ function gridSegment(reference) {
   return [reference.points[edge], reference.points[(edge + 1) % 4]];
 }
 
+function settingsForGrid(reference) {
+  return gridSettings.get(reference.id) ?? { visible: false, extent: 1 };
+}
+
+function updateGrid(reference, settings) {
+  gridSettings.set(reference.id, { ...settingsForGrid(reference), ...settings });
+  render();
+}
+
+function gridLineProjection(line) {
+  const reference = planeReferences.find(item => item.id === line.referenceId);
+  return projectPlaneSegment(reference?.calibration, line.points, line.direction);
+}
+
 function renderGrid() {
   const reference = gridReference();
   $('grid-toggle').disabled = !reference;
   $('grid-toggle').setAttribute('aria-pressed', String(gridVisible));
   $('grid-controls').hidden = !gridVisible || !reference;
+  $('area-list').hidden = Boolean(gridVisible && reference);
+  $('area-review-note').hidden = Boolean(gridVisible && reference);
   if (!gridVisible || !reference) return;
+  const editing = Boolean(gridDraft);
   const menu = $('grid-reference'), lines = $('grid-edge');
+  $('grid-list').hidden = editing;
+  $('grid-edge').hidden = editing;
+  document.querySelector('label[for="grid-edge"]').hidden = editing;
+  $('grid-note').hidden = editing;
+  $('grid-line-new').hidden = editing;
+  $('grid-line-editor').hidden = !editing;
+  menu.disabled = editing;
   menu.replaceChildren(...planeReferences.map(item => new Option(item.number + ' · ' + areaName(item), item.id)));
   menu.value = reference.id;
+  if (editing) {
+    const projected = gridLineProjection(gridDraft);
+    $('grid-line-save').disabled = !projected;
+    $('grid-line-result').textContent = projected ? '≈ ' + lengthLabel(projected.meters) + ' · průmět do roviny' :
+      gridDraft.points.length < 2 ? 'Označte ve snímku body A a B.' :
+        'Body nelze promítnout do zvolené roviny nebo tvoří nulový úsek.';
+    document.querySelectorAll('[data-grid-direction]').forEach(button =>
+      button.setAttribute('aria-pressed', String(button.dataset.gridDirection === gridDraft.direction)));
+    $('grid-line-list').replaceChildren();
+    return;
+  }
+  $('grid-count').textContent = planeReferences.filter(item => settingsForGrid(item).visible).length + ' zobrazené';
+  $('grid-list').replaceChildren(...planeReferences.map(item => {
+    const row = document.createElement('div'), label = document.createElement('span');
+    row.className = 'grid-row';
+    const color = document.createElement('span');
+    color.className = 'area-marker';
+    color.style.background = areaColor(item);
+    color.textContent = item.number;
+    label.textContent = areaName(item);
+    const settings = settingsForGrid(item);
+    const toggle = simpleButton('', () => updateGrid(item, { visible: !settings.visible }));
+    toggle.innerHTML = '<svg aria-hidden="true"><use href="#i-eye"/></svg>';
+    toggle.setAttribute('aria-label', 'Zobrazit mřížku pro ' + areaName(item));
+    toggle.setAttribute('aria-pressed', String(settings.visible));
+    const less = simpleButton('−', () => updateGrid(item, { extent: settings.extent - .5 }));
+    const more = simpleButton('+', () => updateGrid(item, { extent: settings.extent + .5 }));
+    less.disabled = settings.extent <= .5;
+    more.disabled = settings.extent >= 4;
+    less.setAttribute('aria-label', 'Zmenšit rozsah mřížky pro ' + areaName(item));
+    more.setAttribute('aria-label', 'Zvětšit rozsah mřížky pro ' + areaName(item));
+    const stepper = document.createElement('span'), value = document.createElement('output');
+    stepper.className = 'grid-stepper';
+    value.textContent = times.format(settings.extent) + '×';
+    stepper.append(less, value, more);
+    row.append(color, label, toggle, stepper);
+    return row;
+  }));
   lines.replaceChildren(...reference.points.map((_, i) => new Option('Hrana ' + (i + 1) + '–' + ((i + 1) % 4 + 1), i)),
     ...references.map((item, i) => new Option(item.name ?? 'Úsek ' + (i + 1), 'line:' + i)));
   if (![...lines.options].some(option => option.value === gridEdge)) gridEdge = '0';
@@ -2011,11 +2129,66 @@ function renderGrid() {
   $('grid-note').textContent = xy + vanishingNote + (gridEdge.startsWith('line:') ?
     'Úsek je promítnut do vybrané roviny. Skutečná poloha mimo ni může být jiná. ' : '') +
     (pose ? 'Z je kolmice k rovině.' : 'Pro osu Z vypočítejte hloubku.');
+  $('grid-line-list').replaceChildren(...gridLines.map((item, i) => {
+    const owner = planeReferences.find(area => area.id === item.referenceId);
+    if (!owner) return null;
+    const projected = gridLineProjection(item);
+    const row = document.createElement('div'), label = document.createElement('span');
+    row.className = 'grid-line-row';
+    label.textContent = 'Úsek ' + (i + 1) + ' · ' + areaName(owner) +
+      (projected ? ' · ≈ ' + lengthLabel(projected.meters) : ' · průmět nedostupný');
+    const edit = simpleButton('Upravit', () => startGridLine(owner, item));
+    const drop = simpleButton('Odebrat', () => {
+      gridLines = gridLines.filter(line => line.id !== item.id);
+      render();
+    });
+    row.append(label, edit, drop);
+    return row;
+  }).filter(Boolean));
 }
 
-function paintGrid() {
-  const reference = gridReference();
+function startGridLine(reference, prior) {
   if (!reference) return;
+  gridId = reference.id;
+  gridDraft = prior ? { ...prior, points: prior.points.map(point => ({ ...point })) } :
+    { referenceId: reference.id, points: [], direction: 'free' };
+  updateGrid(reference, { visible: true });
+}
+
+function paintGridLine(line, draft = false) {
+  const reference = planeReferences.find(item => item.id === line.referenceId);
+  if (!reference) return;
+  const projected = gridLineProjection(line);
+  const points = projected?.imagePoints ?? (draft ? line.points : []);
+  if (!points.length) return;
+  const pixels = points.map(imagePosition), color = areaColor(reference);
+  ink.save();
+  if (pixels.length === 2) {
+    ink.lineWidth = draft ? 3 : 2;
+    ink.strokeStyle = color;
+    ink.beginPath();
+    ink.moveTo(...pixels[0]);
+    ink.lineTo(...pixels[1]);
+    ink.stroke();
+    if (showDimensions && projected) imageLabel(
+      [(pixels[0][0] + pixels[1][0]) / 2, (pixels[0][1] + pixels[1][1]) / 2],
+      '≈ ' + lengthLabel(projected.meters), color, [0, 1]);
+  }
+  if (draft) {
+    for (const [i, [x, y]] of pixels.entries()) {
+      ink.fillStyle = color;
+      ink.beginPath();
+      ink.arc(x, y, 5, 0, Math.PI * 2);
+      ink.fill();
+      imageLabel(pixels[i], i ? 'B' : 'A', color);
+    }
+  }
+  ink.restore();
+}
+
+function paintGrid(reference) {
+  const color = areaColor(reference);
+  const active = gridReference() === reference;
   const { calibration, points } = reference;
   function line(a, b, color, extend = false) {
     if (!a || !b) return;
@@ -2038,13 +2211,40 @@ function paintGrid() {
   }
   ink.save();
   ink.lineWidth = 1;
-  ink.setLineDash([4, 4]);
   const { widthMeters: w, heightMeters: h } = calibration;
-  for (let i = -4; i <= 8; i++) {
-    const x = w * i / 4, y = h * i / 4;
-    line(imageFromPlane(calibration, x, -h), imageFromPlane(calibration, x, 2 * h), '#86e6f38c');
-    line(imageFromPlane(calibration, -w, y), imageFromPlane(calibration, 2 * w, y), '#b7fa438c');
+  const extent = settingsForGrid(reference).extent;
+  const start = (1 - extent) / 2, end = 1 - start;
+  function gridLine(x1, y1, x2, y2, stroke) {
+    let a = imageFromPlane(calibration, x1, y1), b = imageFromPlane(calibration, x2, y2);
+    if (Boolean(a) !== Boolean(b)) {
+      let valid = a ? 0 : 1, invalid = 1 - valid;
+      let boundary;
+      for (let k = 0; k < 12; k++) {
+        const t = (valid + invalid) / 2;
+        const point = imageFromPlane(calibration, x1 + t * (x2 - x1), y1 + t * (y2 - y1));
+        if (point) { valid = t; boundary = point; }
+        else invalid = t;
+      }
+      if (!a) a = boundary;
+      else b = boundary;
+    }
+    line(a, b, stroke);
   }
+  for (let i = Math.ceil(start * 4); i <= end * 4; i++) {
+    const x = w * i / 4, y = h * i / 4;
+    gridLine(x, h * start, x, h * end, color + 'a0');
+    gridLine(w * start, y, w * end, y, color + 'a0');
+  }
+  for (const fixed of [start, end]) {
+    gridLine(w * fixed, h * start, w * fixed, h * end, color);
+    gridLine(w * start, h * fixed, w * end, h * fixed, color);
+  }
+  if (!active || gridDraft) {
+    ink.restore();
+    for (const item of gridLines.filter(item => item.referenceId === reference.id && item.id !== gridDraft?.id)) paintGridLine(item);
+    return;
+  }
+  ink.setLineDash([4, 4]);
   ink.lineWidth = 1.8;
   const [vx, vy] = planeVanishingPoints(points);
   line(points[0], points[1], '#b7fa43', true);
@@ -2073,11 +2273,16 @@ function paintGrid() {
   const selected = gridSegment(reference);
   if (selected) line(...selected, '#fff0bd', true);
   ink.restore();
+  for (const item of gridLines.filter(item => item.referenceId === reference.id)) paintGridLine(item);
 }
 
 $('grid-toggle').onclick = () => {
   gridVisible = !gridVisible;
-  render();
+  gridDraft = undefined;
+  const reference = gridReference();
+  if (gridVisible && reference && !planeReferences.some(item => settingsForGrid(item).visible)) {
+    updateGrid(reference, { visible: true });
+  } else render();
 };
 $('grid-reference').onchange = event => {
   gridId = event.target.value;
@@ -2085,6 +2290,24 @@ $('grid-reference').onchange = event => {
 };
 $('grid-edge').onchange = event => {
   gridEdge = event.target.value;
+  render();
+};
+
+$('grid-line-new').onclick = () => startGridLine(gridReference());
+$('grid-line-cancel').onclick = () => {
+  gridDraft = undefined;
+  render();
+};
+$('grid-line-save').onclick = () => {
+  if (!gridDraft || !gridLineProjection(gridDraft)) return;
+  const saved = { ...gridDraft, id: gridDraft.id ?? crypto.randomUUID() };
+  gridLines = gridDraft.id ? gridLines.map(item => item.id === saved.id ? saved : item) : [...gridLines, saved];
+  gridDraft = undefined;
+  render();
+};
+for (const button of document.querySelectorAll('[data-grid-direction]')) button.onclick = () => {
+  if (!gridDraft) return;
+  gridDraft.direction = button.dataset.gridDirection;
   render();
 };
 
@@ -2210,6 +2433,8 @@ function renderAreas() {
     }));
     actions.append(simpleButton('Odebrat', () => {
       if (localReferenceId === reference.id) localReferenceId = undefined;
+      gridLines = gridLines.filter(item => item.referenceId !== reference.id);
+      gridSettings.delete(reference.id);
       planeReferences = planeReferences.filter(item => item !== reference);
       if (planeReference === reference) {
         selectPlane(planeReferences[0]);
@@ -2224,6 +2449,7 @@ function renderAreas() {
 }
 
 function editArea(reference) {
+  gridDraft = undefined;
   reviewingAreas = false;
   fromAreaReview = true;
   if (measureMode !== 'plane') {
@@ -2238,10 +2464,12 @@ $('area-analyze').onclick = () => {
 };
 $('workspace-toggle').onclick = () => {
   reviewingAreas = !reviewingAreas;
+  gridDraft = undefined;
   render();
 };
 $('areas-done').onclick = () => {
   reviewingAreas = false;
+  gridDraft = undefined;
   render();
 };
 $('area-add').onclick = () => {
@@ -2264,7 +2492,9 @@ function sceneInputs() {
 }
 
 function removeSceneAreas() {
+  for (const reference of planeReferences.filter(item => item.profileId)) gridSettings.delete(reference.id);
   planeReferences = planeReferences.filter(reference => !reference.profileId);
+  gridLines = gridLines.filter(line => planeReferences.some(reference => reference.id === line.referenceId));
   if (!planeReferences.includes(planeReference)) selectPlane(planeReferences[0]);
 }
 
@@ -2398,6 +2628,7 @@ function openScale(reference = planeReference) {
   render();
 }
 function beginCalibrationEditor() {
+  gridDraft = undefined;
   editorFromWorkspace = reviewingAreas;
   priorMeasureMode = measureMode;
   reviewingAreas = false;

@@ -245,3 +245,21 @@ body:has(#scale-controls:not([hidden])) #scale-controls { padding-top: .55rem; }
   header { gap: .32rem; padding-inline: .5rem; }
   header .icon { width: 37px; min-width: 37px; height: 38px; min-height: 38px; }
 }
+
+#range-source { display: flex; flex-wrap: wrap; gap: .45rem .8rem; border: 1px solid var(--line); border-radius: .6rem; padding: .3rem .6rem; }
+#range-source legend { font-size: .82rem; color: var(--muted); }
+#range-source label { display: inline-flex; min-height: 36px; align-items: center; gap: .35rem; margin: 0; }
+#range-source input { width: auto; min-height: 0; margin: 0; accent-color: var(--lime); }
+#validation-calibrate { margin-block: .45rem; }
+#grid-list { display: grid; gap: .35rem; margin: .35rem 0; }
+.grid-row, .grid-line-row { display: flex; align-items: center; gap: .35rem; }
+.grid-row { padding: .22rem .35rem; border: 1px solid var(--line); border-radius: .6rem; }
+.grid-row > span:nth-child(2), .grid-line-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.grid-stepper { display: flex; align-items: center; gap: .26rem; }
+.grid-stepper output { flex: none; font: inherit; margin: 0; min-width: 2rem; text-align: center; }
+.grid-row button, .grid-line-row button { min-width: 40px; min-height: 42px; padding: .22rem .4rem; }
+.grid-row button svg { width: 18px; height: 18px; }
+.grid-row button[aria-pressed="true"], #grid-line-editor button[aria-pressed="true"] { color: var(--lime); border-color: var(--lime); }
+#grid-count { color: var(--muted); font-size: .82rem; }
+#grid-line-list { display: grid; gap: .3rem; margin-top: .35rem; }
+#grid-line-result { font-weight: 650; color: var(--lime); }
