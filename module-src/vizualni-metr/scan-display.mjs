@@ -215,7 +215,7 @@ function drawCameraPath(ctx,project,poses,current) {
   }
 }
 
-export function paintScan(canvas,{image,layers,model,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,shown,source,mode,measurement,path,currentCamera,surfaces,material,area}) {
+export function paintScan(canvas,{image,layers,model,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,shown,source,mode,measurement,path,currentCamera,surfaces,material,area,coverage=[],visibleHeight=canvas.clientHeight}) {
   const w=canvas.clientWidth,h=canvas.clientHeight;
   if (!w || !h || !model) return null;
   const dpr=Math.min(2,window.devicePixelRatio || 1);
@@ -227,8 +227,8 @@ export function paintScan(canvas,{image,layers,model,bounds,selected,target,refe
   ctx.fillRect(0,0,w,h);
   const points=selected.filter(point=>point.sample);
   if (shown==='depth') {
-    const fit=contain(w-54,h,image.width,image.height);
-    const x=(w-fit.width)/2+12,y=(h-fit.height)/2;
+    const fit=contain(w-54,visibleHeight,image.width,image.height);
+    const x=(w-fit.width)/2+12,y=(visibleHeight-fit.height)/2;
     ctx.drawImage(image,x,y,fit.width,fit.height);
     const layer=layers[source];
     if (layer) {
@@ -256,7 +256,7 @@ export function paintScan(canvas,{image,layers,model,bounds,selected,target,refe
     if (mode!=='scale' && (source==='scan' || mode!=='range')) showMeasurement(ctx,vertices,measurement,w,h);
     return {image:{x,y,width:fit.width,height:fit.height}};
   }
-  const project=scanProjection({width:w,height:h,origin,extent:bounds.extent,zoom,angle,pitch});
+  const project=scanProjection({width:w,height:visibleHeight,origin,extent:bounds.extent,zoom,angle,pitch});
   const mesh=layer==='surface'?surfaces:null;
   const meshPoints=mesh?.points??model.samples;
   const screenPoints=meshPoints.map(sample=>project(sample.xyz));
@@ -303,5 +303,26 @@ export function paintScan(canvas,{image,layers,model,bounds,selected,target,refe
   }
   drawMarkers(ctx,vertices,mode==='area');
   if (mode!=='scale') showMeasurement(ctx,vertices,measurement,w,h);
-  return {rendered,faces,screenPoints,meshPoints};
+  const coverageMarkers=[];
+  ctx.save();
+  ctx.font='700 13px system-ui';
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  for (const candidate of coverage) {
+    const screen=project(candidate.center);
+    const [x,y]=screen;
+    if (x<15 || x>w-15 || y<15 || y>h-15) continue;
+    coverageMarkers.push({candidate,screen});
+    ctx.beginPath();
+    ctx.arc(x,y,13,0,Math.PI*2);
+    ctx.fillStyle='#0d211a';
+    ctx.fill();
+    ctx.strokeStyle=candidate.kind==='gap'?'#ffcd72':'#8de6ed';
+    ctx.lineWidth=2;
+    ctx.stroke();
+    ctx.fillStyle=ctx.strokeStyle;
+    ctx.fillText(String(candidate.number),x,y);
+  }
+  ctx.restore();
+  return {rendered,faces,screenPoints,meshPoints,coverageMarkers};
 }

@@ -1,3 +1,4 @@
+import { scanCoverageHints } from './scan-coverage.mjs';
 import { INPUT_LONG_EDGE } from './depth-config.mjs';
 import { combineDetail, detailAnchors, detailOutline, mergeScanDetail } from './scan-detail.mjs';
 import { decodedFrame, frameQuality, grabScanFrame, scanFrameChange, scanTrackingFrame } from './scan-capture.mjs';
@@ -24,9 +25,11 @@ function prepare(images,cache) {
   });
 }
 
-export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
+export function bindScanDetail({base,records,bounds,refresh,persist,apply,onSelection,onPicking}) {
   const $=id=>document.getElementById(id);
-  const video=$('scan-detail-video'), input=$('scan-detail-file'), guide=$('scan-detail-guide');
+  const video=$('scan-detail-video'), input=$('scan-detail-file'), photoFiles=$('scan-detail-photo-files'), guide=$('scan-detail-guide');
+  const suggestions=$('scan-detail-suggestions'), coverage=$('scan-detail-coverage');
+  let showCoverage=false, hintModel, hintCache=[], computing=false;
   const assets=new Map();
   let selected=null, selecting=false, preview=false, active=null, history=null;
   let stream=null, timer=null, worker=null, timeout=null, request=0, cameraPending=false, busy=false;
@@ -46,7 +49,7 @@ export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
 
   function drawGuide(anchors) {
     const first=anchors[0];
-    guide.hidden=!active || !first;
+    guide.hidden=!first;
     if (guide.hidden) return;
     guide.width=240;
     guide.height=Math.round(240*first.image.height/first.image.width);
@@ -61,6 +64,14 @@ export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
 
   function render() {
     const anchors=anchorRecords();
+    coverage.textContent=showCoverage && selected?'Jiné místo':'Najít místa k dosnímání';
+    coverage.setAttribute('aria-pressed',String(showCoverage && !selected));
+    coverage.disabled=Boolean(active || readOnly || computing);
+    suggestions.hidden=!showCoverage || Boolean(active || selected);
+    $('scan-detail-selection').hidden=!selected || Boolean(active);
+    $('scan-detail-start').hidden=!selected || Boolean(active);
+    $('scan-detail-actions').hidden=Boolean(active);
+    for(const button of $('scan-detail-hints').children)button.disabled=Boolean(active || readOnly);
     $('scan-detail-choose').setAttribute('aria-pressed',String(selecting));
     $('scan-detail-choose').disabled=Boolean(active || readOnly);
     $('scan-detail-size').disabled=!selected || Boolean(active || readOnly);
@@ -68,6 +79,7 @@ export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
     $('scan-detail-active').hidden=!active;
     $('scan-detail-open').disabled=Boolean(busy || stream || cameraPending || importer) || readOnly;
     $('scan-detail-import').disabled=Boolean(busy || stream || cameraPending || importer) || readOnly;
+    $('scan-detail-photos').disabled=$('scan-detail-import').disabled || active?.keys.length>=maxFrames;
     $('scan-detail-capture').disabled=!stream || Boolean(timer || busy || importer) || active?.keys.length>=maxFrames || readOnly;
     $('scan-detail-run').disabled=!active || active.keys.length<3 || busy || busyCapture || Boolean(importer) || readOnly;
     $('scan-detail-cancel').disabled=readOnly;
@@ -132,7 +144,7 @@ export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
       current?.getTracks().forEach(track=>track.stop());
       if (id===request) {
         stopCamera();
-        message('Kameru se nepodařilo otevřít. Můžete přidat uložené video.');
+        message('Kameru se nepodařilo otevřít. Můžete přidat uložené video nebo fotky.');
       }
     } finally {
       if (id===request) cameraPending=false;
@@ -145,10 +157,14 @@ export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
     const job=active, quality=frameQuality(source);
     if (scanFrameChange(lastQuality,quality)!=='accept') return;
     const image=grabScanFrame(source);
+    return storeFrame(job,image,quality);
+  }
+
+  async function storeFrame(job,image,quality) {
     busyCapture=true;
     try {
       const blob=await storeScanImage(image);
-      if (active!==job) return;
+      if (active!==job) return false;
       lastQuality=quality;
       const key=frameKey();
       assets.set(key,image);
@@ -171,8 +187,10 @@ export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
         stopCamera();
         message('Záběry jsou připravené. Vypočítejte detail.');
       }
+      return true;
     } catch {
       if (active===job) message('Záběr se nepodařilo uložit.');
+      return false;
     } finally {
       busyCapture=false;
       render();
@@ -225,6 +243,92 @@ export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
       render();
     }
   }
+
+  async function importPhotos(files) {
+    if (!files.length || !active || busy || stream || importer || readOnly) return;
+    const job=active,operation=importer=new AbortController();
+    let accepted=0,skipped=0;
+    message('Kontroluji ostrost a překryv vybraných fotografií…');
+    render();
+    try {
+      for(const file of files){
+        if(operation.signal.aborted || active!==job || job.keys.length>=maxFrames)break;
+        try {
+          const bitmap=await createImageBitmap(file);
+          let image;
+          try {
+            if(operation.signal.aborted || active!==job)break;
+            const ratio=Math.min(1,720/Math.max(bitmap.width,bitmap.height));
+            image=document.createElement('canvas');
+            image.width=Math.round(bitmap.width*ratio);
+            image.height=Math.round(bitmap.height*ratio);
+            image.getContext('2d').drawImage(bitmap,0,0,image.width,image.height);
+          }finally{bitmap.close();}
+          const aspect=assets.get(job.keys[0])??anchorRecords()[0]?.image;
+          if(aspect && Math.abs(image.width/image.height-aspect.width/aspect.height)>.04){skipped++;continue;}
+          const quality=frameQuality(image);
+          if(scanFrameChange(lastQuality,quality)!=='accept'){skipped++;continue;}
+          if(await storeFrame(job,image,quality))accepted++;
+        }catch{skipped++;}
+      }
+      if(!operation.signal.aborted && active===job){
+        const note='Přidáno '+accepted+' fotografií'+(skipped?' · vynecháno '+skipped+' (pohled, ostrost nebo formát)':'')+'.';
+        message(note+(job.keys.length>=3?' Vypočítejte detail.':' Přidejte další pohledy na stejnou část scény.'));
+      }
+    }finally{
+      if(importer===operation)importer=null;
+      render();refresh();
+    }
+  }
+
+  function selectHint(candidate) {
+    if(active || readOnly || !showCoverage)return;
+    selected={center:candidate.center.slice(),half:candidate.half};
+    selecting=false;
+    $('scan-detail-size').value=selected.half/bounds().extent*100;
+    message('Pořiďte alespoň tři překrývající se záběry s posunem telefonu do strany.');
+    saved();render();onSelection();
+  }
+
+  coverage.onclick=()=>{
+    if(active || readOnly || computing)return;
+    if (showCoverage && selected) {
+      selected=null;
+      saved();render();refresh();
+      return;
+    }
+    showCoverage=!showCoverage;
+    if(!showCoverage){render();refresh();return;}
+    const current=base();
+    if(!current)return;
+    const update=()=>{
+      if(!showCoverage || base()!==current){computing=false;render();return;}
+      if(hintModel!==current){
+        const frames=records();
+        const candidates=scanCoverageHints(current,frames,bounds().extent);
+        hintCache=candidates.filter(region=>detailAnchors(current,region,frames).length===3).slice(0,4)
+          .map((region,id)=>({...region,number:id+1}));
+        hintModel=current;
+      }
+      $('scan-detail-coverage-summary').textContent=hintCache.length?
+        'Vyberte označené místo v modelu nebo v seznamu. Mezera i slabé pokrytí jsou návrhy ke kontrole.':
+        'V těchto pohledech se nenašlo vhodné místo pro návrh. Oblast můžete stále označit ručně.';
+      $('scan-detail-hints').replaceChildren(...hintCache.map(candidate=>{
+        const button=document.createElement('button');
+        button.type='button';
+        button.dataset.coverageKind=candidate.kind;
+        button.textContent=candidate.number+' · '+(candidate.kind==='gap'?'Možná mezera':'Slabá opora');
+        button.onclick=()=>selectHint(candidate);
+        return button;
+      }));
+      computing=false;render();refresh();
+    };
+    computing=true;
+    $('scan-detail-coverage-summary').textContent='Hledám místa ke kontrole…';
+    $('scan-detail-hints').replaceChildren();
+    render();
+    setTimeout(update,0);
+  };
 
   function calculate() {
     const anchors=anchorRecords(), job=active;
@@ -291,7 +395,8 @@ export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
     selecting=!selecting;
     message(selecting?'Klepněte na část modelu, kterou chcete dosnímat.':'');
     render();
-    refresh();
+    if (selecting) onPicking();
+    else refresh();
   };
   $('scan-detail-size').oninput=event=>{
     if (!selected || active) return;
@@ -304,12 +409,18 @@ export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
     if (!selected || active || anchorRecords().length<3) return;
     active={keys:[],candidate:null};
     lastQuality=null;
-    message('Použijte kameru nebo přidejte místní video. Začněte u zvýrazněné části snímku.');
+    message('Použijte kameru nebo přidejte video či fotky. Začněte u zvýrazněné části snímku a posuňte se do strany.');
     saved();render();refresh();
   };
   $('scan-detail-open').onclick=()=>void openCamera();
   $('scan-detail-capture').onclick=record;
   $('scan-detail-import').onclick=()=>input.click();
+  $('scan-detail-photos').onclick=()=>photoFiles.click();
+  photoFiles.onchange=event=>{
+    const files=[...event.target.files];
+    photoFiles.value='';
+    void importPhotos(files);
+  };
   input.onchange=event=>{
     const file=event.target.files?.[0];
     input.value='';
@@ -330,6 +441,7 @@ export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
     history=base();
     active=null;preview=false;
     apply(replacement);
+    showCoverage=false;hintModel=null;hintCache=[];
     saved(clearUnused(replacement),replacement);
     message('Detail byl přijat do modelu.');
     render();refresh();
@@ -339,12 +451,15 @@ export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
     const replacement=history;
     history=null;
     apply(replacement);
+    showCoverage=false;hintModel=null;hintCache=[];
     saved(clearUnused(replacement),replacement);
     message('Předchozí verze modelu byla obnovena.');
     render();refresh();
   };
   return {
     render,assets,pause:()=>{if (stopCamera()) render();},
+    get hints(){return showCoverage && !active && hintModel===base()?hintCache:[];},
+    selectHint,
     get area(){return selected;},get candidate(){return preview?active?.candidate:null;},
     get comparing(){return Boolean(active?.candidate);},
     get selecting(){return selecting;},get working(){return busy;},
@@ -356,10 +471,11 @@ export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
       selecting=false;
       message(anchorRecords().length===3?'Oblast je vybraná. Rámeček upravíte posuvníkem.':
         'Oblast se nepodařilo najít ve třech dostatečně různých ověřených záběrech.');
-      saved();render();refresh();
+      saved();render();onSelection();
     },
     reset(){
       stopWork();assets.clear();selected=active=history=null;preview=selecting=false;
+      showCoverage=computing=false;hintModel=null;hintCache=[];
       lastQuality=null;message('');render();
     },
     async restore(state,images){
@@ -373,6 +489,7 @@ export function bindScanDetail({base,records,bounds,refresh,persist,apply}) {
       if (selected && bounds()) $('scan-detail-size').value=selected.half/bounds().extent*100;
       preview=Boolean(active?.candidate);
       if (active) message('Doplňující průlet je obnovený. Uložené záběry můžete zpracovat nebo doplnit.');
+      return Boolean(active);
     }
   };
 }

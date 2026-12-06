@@ -166,9 +166,8 @@ async function analyzeFrames({frames}) {
 let streaming=null;
 async function scanMessage(data) {
   if (data.type==='scan-begin') {
-    const started=performance.now();
     if (!session) await openSession();
-    streaming={fusion:createScanFusion(data.checkpoint),preparation:performance.now()-started,first:!data.checkpoint};
+    streaming={fusion:createScanFusion(data.checkpoint)};
     self.postMessage({type:'scan-ready'});
     return;
   }
@@ -180,14 +179,6 @@ async function scanMessage(data) {
     return;
   }
   const {frames,start}=data;
-  if (streaming.first) {
-    streaming.first=false;
-    try {
-      report('single',await analyze(frames.slice(0,1)),streaming.preparation);
-    } catch {
-      progress('Odhad z jedné fotky není k dispozici. Pokračuji analýzou pohybu kamery.');
-    }
-  }
   let issue=null;
   try {
     progress('Odhaduji změny polohy a natočení kamery…');

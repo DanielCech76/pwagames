@@ -930,3 +930,29 @@ test('region selection picks the frontmost surface within a triangle', async () 
   const hit=pointOnScan(2,2,{faces:[[0,1,2],[3,4,5]],screenPoints,meshPoints,rendered:[]});
   assert.deepEqual(hit,[2,2,1]);
 });
+
+test('coverage suggests an interior gap and a locally weak patch using the existing mesh',async()=>{
+  const {scanCoverageHints}=await import('../module-src/vizualni-metr/scan-coverage.mjs');
+  const poses=[0,1,2].map(index=>({index,verified:true,width:240,height:240,
+    intrinsics:[240,0,120,0,240,120,0,0,1],
+    extrinsics:[1,0,0,-index*.01,0,1,0,0,0,0,1,0]}));
+  const records=poses.map(({index})=>({geometryIndex:index,image:true}));
+  const samples=[],triangles=[];
+  const id=(x,y)=>y*21+x;
+  for(let y=0;y<=20;y++)for(let x=0;x<=20;x++){
+    samples.push({xyz:[(x/20-.5)*4,(y/20-.5)*4,4],
+      observations:x>=4&&x<=7&&y>=4&&y<=7?1:3});
+  }
+  for(let y=1;y<19;y++)for(let x=1;x<19;x++){
+    if(x>=11&&x<14&&y>=11&&y<14)continue;
+    triangles.push([id(x,y),id(x+1,y),id(x+1,y+1)],[id(x,y),id(x+1,y+1),id(x,y+1)]);
+  }
+  const model={samples,triangles,poses};
+  const proposed=scanCoverageHints(model,records,6);
+  assert.deepEqual(proposed.map(({kind})=>kind),['gap','weak']);
+  assert.ok(proposed[0].center[0]>0 && proposed[0].center[1]>0);
+  assert.ok(proposed[1].center[0]<0 && proposed[1].center[1]<0);
+  const legacy={...model,samples:samples.map(({xyz})=>({xyz}))};
+  assert.deepEqual(scanCoverageHints(legacy,records,6).map(({kind})=>kind),['gap']);
+  assert.deepEqual(scanCoverageHints(model,records.slice(0,2),6),[]);
+});

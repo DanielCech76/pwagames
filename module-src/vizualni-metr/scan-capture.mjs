@@ -10,7 +10,8 @@ export function scanCaptureSettings(rate,limit) {
 export function frameQuality(video) {
   const canvas=document.createElement('canvas');
   canvas.width=size;
-  canvas.height=Math.min(140,Math.max(42,Math.round(size*video.videoHeight/video.videoWidth)));
+  const width=video.videoWidth??video.width,height=video.videoHeight??video.height;
+  canvas.height=Math.min(140,Math.max(42,Math.round(size*height/width)));
   const context=canvas.getContext('2d',{willReadFrequently:true});
   context.drawImage(video,0,0,canvas.width,canvas.height);
   const rgba=context.getImageData(0,0,canvas.width,canvas.height).data;

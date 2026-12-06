@@ -52,6 +52,7 @@ export function bindScanWorkspace() {
   const pointers=new Map();
   let pinch;
   let mode='range', shown='depth', source='scan', selected=[], angle=-.5, pitch=-.34, gesture, projection;
+  let drawer='', measuring3D=false, photoWorker, photoTimer, photoFailed=false;
   let hint='', keyboardPoint={x:.5,y:.5};
   const canExport=()=>sequence.length>0 && !captureTimer && !importJob && !worker && !detail.working && !detail.capturing;
   const reportExportState=()=>{if (!root.hidden) $('export').disabled=!canExport();};
@@ -65,6 +66,11 @@ export function bindScanWorkspace() {
     records:()=>sequence,
     bounds:()=>bounds,
     refresh:renderResult,
+    onSelection:()=>setDrawer('detail'),
+    onPicking:()=>{
+      $('scan-pick-detail').textContent='Klepněte na část modelu k dosnímání.';
+      setDrawer('',true);
+    },
     persist(state,entries,replacement){
       const writes=[['detail',{kind:'detail',value:state}],...entries];
       if (replacement) writes.push(['result',{kind:'result',value:replacement}]);
@@ -82,10 +88,26 @@ export function bindScanWorkspace() {
   });
 
   function presentation(current) {
-    if (!surfaceCache.has(current)) surfaceCache.set(current,scanSurfaces(current,bounds.extent));
-    if (!materialCache.has(current)) materialCache.set(current,{...scanTextureSources(current,sequence,detail.assets),cache:new Map()});
-    return {surfaces:surfaceCache.get(current),material:$('scan-textures').checked?materialCache.get(current):null};
+    if (layer==='surface' && !surfaceCache.has(current)) surfaceCache.set(current,scanSurfaces(current,bounds.extent));
+    const textured=layer!=='points' && $('scan-textures').checked;
+    if (textured && !materialCache.has(current)) materialCache.set(current,{...scanTextureSources(current,sequence,detail.assets),cache:new Map()});
+    return {surfaces:surfaceCache.get(current),material:textured?materialCache.get(current):null};
   }
+
+  function setDrawer(next,focusCanvas=false) {
+    if (drawer==='detail' && next!=='detail') detail.pause();
+    drawer=next;
+    const dialog=$('scan-drawer');
+    dialog.hidden=!drawer;
+    dialog.scrollTop=0;
+    $('scan-drawer-title').textContent={view:'Pohled',measure:'Měření',detail:'Dosnímání'}[drawer]??'';
+    for (const button of scanButtons('panel')) {
+      button.setAttribute('aria-expanded',String(button.dataset.scanPanel===drawer));
+    }
+    renderResult();
+    if (focusCanvas) canvas.focus({preventScroll:true});
+  }
+
 
   function status(message='',work=false,portion) {
     const label=$('scan-status');
@@ -180,7 +202,7 @@ export function bindScanWorkspace() {
       activeAxes=state.activeAxes??activeAxes;
       if (state.phase==='result') {
         completeScan(result,false);
-        if (model) await detail.restore(loaded.detail,loaded.detailImages);
+        if (model && await detail.restore(loaded.detail,loaded.detailImages)) setDrawer('detail');
         if (state.pipelineError) status(state.pipelineError+' Průlet a diagnostický export jsou dostupné.');
         updateReferences(false);
       } else {
@@ -266,7 +288,14 @@ export function bindScanWorkspace() {
     }
     $('scan-resume').disabled=$('scan-discard').disabled=loadingDraft;
     visible('scan-capture',!finished && !choose);
-    visible('scan-result',finished && !choose);
+    const resultVisible=finished && !choose;
+    visible('scan-result',resultVisible);
+    const statusRow=$('scan-status').parentElement;
+    const statusParent=resultVisible?$('scan-result-info'):root;
+    if (statusRow.parentElement!==statusParent) {
+      if (resultVisible) statusParent.append(statusRow);
+      else root.insertBefore(statusRow,$('scan-result'));
+    }
     const canContinue=(!sampled || sequence.at(-1)?.source==='camera') && sampled<(captureSettings()?.limit??50) && !finishing;
     visible('scan-camera',!stream && canContinue);
     $('scan-camera').textContent=sampled?'Znovu zapnout kameru':'Zapnout kameru';
@@ -357,6 +386,11 @@ export function bindScanWorkspace() {
     pitch=-.34;
     mode='range';
     shown='depth';
+    drawer='';
+    measuring3D=false;
+    $('scan-drawer').hidden=true;
+    stopPhotoEstimate();
+    photoFailed=false;
     source='scan';
     selected=[];
     hint='';
@@ -558,9 +592,10 @@ export function bindScanWorkspace() {
     finishing=false;
     if (result?.samples.length>=3) {
       model=result;
+      shown='model';
       bounds=scanBounds(model);
       layers=scanDepthLayers(model,photoView);
-      layer=model.triangles?.length?'surface':'points';
+      layer=model.triangles?.length?'mesh':'points';
       observations=new Map(result.observations?.map(entry=>[entry.index,entry.points]));
       retainPoses(result.poses);
     } else {
@@ -618,11 +653,7 @@ export function bindScanWorkspace() {
           clearTimeout(watchdog);
           ready=true;
           pumpScan();
-        } else if (data.type==='single') {
-          photoView=data.views[0];
-          saveScan([['photo',{kind:'photo',value:photoView}]],false);
-        }
-        else if (data.type==='scan-window') {
+        } else if (data.type==='scan-window') {
           clearTimeout(watchdog);
           working=false;
           retainPoses(data.poses);
@@ -669,6 +700,40 @@ export function bindScanWorkspace() {
       const record=sequence.find(frame=>frame.geometryIndex===start+index);
       return {width,height,data:pixels.slice(),tracks:record?.track?.points,sensor:record?.sensor};
     });
+  }
+
+  function stopPhotoEstimate() {
+    clearTimeout(photoTimer);
+    photoWorker?.terminate();
+    photoWorker=null;
+  }
+
+  function requestPhotoEstimate() {
+    if (photoView || photoWorker || !frames.length) return;
+    photoFailed=false;
+    const fail=()=>{
+      stopPhotoEstimate();
+      photoFailed=true;
+      renderResult();
+    };
+    try {
+      const current=photoWorker=new Worker(new URL('./depth-worker.mjs',import.meta.url),{type:'module'});
+      current.onerror=fail;
+      current.onmessage=({data})=>{
+        if (current!==photoWorker) return;
+        if (data.type==='error') {fail();return;}
+        if (data.type!=='single') return;
+        photoView=data.views[0];
+        stopPhotoEstimate();
+        references=references.map(reference=>reference.original==null?
+          {...reference,original:photoReferenceDistance(reference.points)}:reference);
+        updateReferences(false);
+        saveScan([['photo',{kind:'photo',value:photoView}]]);
+      };
+      const input=windowFrames(frames.slice(0,1),0);
+      current.postMessage({frames:input},input.map(frame=>frame.data.buffer));
+      photoTimer=setTimeout(fail,120000);
+    } catch {fail();}
   }
 
   function pumpScan() {
@@ -787,8 +852,9 @@ export function bindScanWorkspace() {
     const step=factor>0 ? .5/factor : bounds.extent/8;
     const current=shown==='model'?(detail.candidate??model):model;
     const appearance=shown==='depth'?{}:presentation(current);
+    const visibleHeight=Math.max(80,canvas.clientHeight-$('scan-drawer').offsetHeight);
     projection=paintScan(canvas,{image:frames[0],layers,model:current,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,
-      ...appearance,area:shown==='model'?detail.area:null,
+      ...appearance,visibleHeight,area:shown==='model'?detail.area:null,coverage:shown==='model'?detail.hints:[],
       shown,source,mode,measurement:mode==='range'?$('scan-corrected').textContent:$('scan-measurement').textContent,
       path:$('scan-show-path').checked?model.poses:null,currentCamera:sequence[replayIndex]?.geometryIndex});
   }
@@ -796,8 +862,23 @@ export function bindScanWorkspace() {
   function renderResult() {
     if (!finished) return;
     const replay=shown==='replay';
-    visible('scan-replay',replay);
-    visible('scan-tools',!replay);
+    visible('scan-drawer-view',drawer==='view');
+    visible('scan-replay',replay && drawer==='view');
+    visible('scan-measure-tools',!replay && drawer==='measure');
+    visible('scan-detail-tools',shown==='model' && drawer==='detail');
+    $('scan-result').dataset.view=shown;
+    const busyPhoto=Boolean(photoWorker);
+    const photoButton=root.querySelector('[data-scan-source="photo"]');
+    photoButton.disabled=busyPhoto;
+    photoButton.textContent=busyPhoto?'Počítám odhad…':photoFailed?'Zkusit odhad znovu':'Odhad z fotky';
+    root.querySelector('[data-scan-panel="measure"]').disabled=replay;
+    root.querySelector('[data-scan-panel="detail"]').disabled=!model;
+    visible('scan-dock-step',measuring3D && !replay);
+    $('scan-dock-mode').textContent=measuring3D && !replay?
+      {range:'Od kamery',length:'Bod–bod',area:'Plocha',scale:'Měřítko'}[mode]:'Měřit';
+    detail.setReadOnly(shown!=='model');
+    visible('scan-reset-view',!replay && shown!=='depth');
+    visible('scan-pick-detail',shown==='model' && detail.selecting);
     scanButtons('view').forEach(button=>{button.disabled=!model && button.dataset.scanView!=='replay';});
     pressed('view',shown);
     if (replay) {
@@ -807,6 +888,7 @@ export function bindScanWorkspace() {
       canvas.setAttribute('aria-label','Zaznamenaný průlet');
       pressed('replay',replayMode);
       $('scan-play').disabled=sequence.length<2;
+      for (const id of ['scan-orbit','scan-layers','scan-surface-options','scan-source','scan-coordinates-panel']) visible(id,false);
       drawReplay();
       return;
     }
@@ -816,8 +898,6 @@ export function bindScanWorkspace() {
     visible('scan-orbit',!isDepth);
     visible('scan-layers',!isDepth);
     visible('scan-surface-options',!isDepth);
-    visible('scan-detail-tools',shown==='model');
-    detail.setReadOnly(shown!=='model');
     if (shown==='model') detail.render();
     reportExportState();
     visible('scan-coordinates-panel',shown==='coords');
@@ -874,6 +954,12 @@ export function bindScanWorkspace() {
     $('scan-undo').disabled=!selected.length && !target;
     $('scan-apply').disabled=selected.length!==pointLimit() || !(readKnown()>0);
     $('scan-apply').textContent=editingReference===null?'Přidat referenci':'Uložit změnu';
+    const result=mode==='range'?$('scan-corrected').textContent:$('scan-measurement').textContent;
+    const remaining=pointLimit()-points.length;
+    const prompt=mode==='area'?'Vrcholy: '+points.length:
+      remaining===2?'Vyberte první bod':remaining===1 && points.length?'Vyberte druhý bod':
+      remaining===1?'Vyberte bod':mode==='scale'?'Zadejte známý rozměr':'Doplňte měřítko';
+    $('scan-dock-step').textContent=hint || (mode!=='scale' && result!=='—'?result:prompt);
     draw();
   }
 
@@ -939,6 +1025,12 @@ export function bindScanWorkspace() {
     if (persist) saveScan();
   }
 
+  function photoReferenceDistance([a,b]) {
+    const originalPoint=point=>photoView && Number.isFinite(point.x) && Number.isFinite(point.y)?depthPoint(photoView,point):null;
+    const originalA=originalPoint(a), originalB=b?originalPoint(b):null;
+    return originalA?(b?(originalB?distance(originalA.xyz,originalB.xyz):null):distance(originalA.xyz)):null;
+  }
+
   function applyScale(event) {
     event.preventDefault();
     if (selected.length!==pointLimit()) return;
@@ -951,9 +1043,7 @@ export function bindScanWorkspace() {
       renderResult();
       return;
     }
-    const originalPoint=point=>photoView && Number.isFinite(point.x) && Number.isFinite(point.y)?depthPoint(photoView,point):null;
-    const originalA=originalPoint(a), originalB=b?originalPoint(b):null;
-    const original=originalA?(b?(originalB?distance(originalA.xyz,originalB.xyz):null):distance(originalA.xyz)):null;
+    const original=photoReferenceDistance(selected);
     const duplicate=references.find(entry=>entry.kind===referenceMode && entry.points.length===selected.length &&
       selected.every(point=>entry.points.some(other=>other.id===point.id)));
     const id=editingReference??duplicate?.id??nextReference++;
@@ -980,7 +1070,8 @@ export function bindScanWorkspace() {
     const limit=pointLimit();
     if (selected.length>=limit && mode!=='area') selected=[];
     if (selected.length<limit && !selected.some(other=>other.id===point.id)) selected.push(point);
-    renderResult();
+    if (mode==='scale' && selected.length===limit && drawer!=='measure') setDrawer('measure');
+    else renderResult();
   }
 
   function pick(x,y) {
@@ -989,12 +1080,16 @@ export function bindScanWorkspace() {
     if (shown==='model' && detail.selecting) {
       const areaPoint=pointOnScan(x,y,projection);
       if (areaPoint) detail.select(areaPoint);
-      else {
-        hint='Klepněte na viditelnou část modelu.';
-        renderResult();
-      }
+      else $('scan-pick-detail').textContent='Klepněte na viditelnou část modelu.';
+
       return;
     }
+    const marker=projection.coverageMarkers?.find(({screen})=>Math.hypot(x-screen[0],y-screen[1])<=15);
+    if (marker) {
+      detail.selectHint(marker.candidate);
+      return;
+    }
+    if (!measuring3D && shown==='model') return;
     if (projection.image) {
       const image=projection.image, u=(x-image.x)/image.width,v=(y-image.y)/image.height;
       if (u>=0 && u<=1 && v>=0 && v<=1) addTarget(closestScanSample(model,u,v),u,v);
@@ -1088,23 +1183,58 @@ export function bindScanWorkspace() {
     }
   };
 
-  scanButtons('view').forEach(button=>button.onclick=()=>{
+  function selectView(view) {
     pauseReplay();
-    shown=button.dataset.scanView;
+    shown=view;
     if (shown!=='model') detail.pause();
     renderResult();
+  }
+
+  $('scan-drawer-close').onclick=()=>{
+    const active=root.querySelector('[data-scan-panel="'+drawer+'"]');
+    setDrawer('');
+    active?.focus({preventScroll:true});
+  };
+  root.addEventListener('keydown',event=>{
+    if (event.key==='Escape' && drawer) {
+      event.preventDefault();
+      $('scan-drawer-close').click();
+    }
+  });
+  scanButtons('panel').forEach(button=>button.onclick=()=>{
+    const next=button.dataset.scanPanel;
+    if (next===drawer) {setDrawer('');return;}
+    if (next==='detail' && shown!=='model') selectView('model');
+    setDrawer(next);
+  });
+  $('scan-pick-measure').onclick=()=>{
+    measuring3D=true;
+    setDrawer('',true);
+  };
+  scanButtons('view').forEach(button=>button.onclick=()=>{
+    if (button.dataset.scanView==='depth' && source==='photo' && !photoView) source='scan';
+    selectView(button.dataset.scanView);
+    if (shown==='model') setDrawer('',true);
   });
   scanButtons('source').forEach(button=>button.onclick=()=>{
     source=button.dataset.scanSource;
+    if (source==='photo') requestPhotoEstimate();
     renderResult();
   });
   scanButtons('mode').forEach(button=>button.onclick=()=>{
+    measuring3D=true;
     mode=button.dataset.scanMode;
     if (mode==='scale') source='scan';
     clearDraft();
     hint='';
     renderResult();
   });
+  $('scan-reset-view').onclick=()=>{
+    angle=-.5;
+    pitch=-.34;
+    zoom=1;
+    draw();
+  };
   $('scan-textures').onchange=draw;
   scanButtons('preset').forEach(button=>button.onclick=()=>{
     [angle,pitch]={front:[0,0],iso:[-.5,-.34],top:[0,-Math.PI/2]}[button.dataset.scanPreset];
@@ -1179,7 +1309,9 @@ export function bindScanWorkspace() {
     renderResult();
   };
   video.onloadeddata=renderCapture;
-  new ResizeObserver(draw).observe(canvas);
+  const resizeView=new ResizeObserver(draw);
+  resizeView.observe(canvas);
+  resizeView.observe($('scan-drawer'));
   new ResizeObserver(drawLive).observe(video);
   reset();
   void findDraft();
