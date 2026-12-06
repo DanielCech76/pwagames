@@ -164,17 +164,28 @@ function drawPhotoTriangle(ctx,screen,{image,uv}) {
   ctx.restore();
 }
 
-function drawMesh(ctx,faces,screenPoints,points,material,angle,pitch) {
+function visibleMeshFaces(faces,screenPoints,points,width,height) {
   const skip=Math.max(1,Math.ceil(faces.length/3400));
+  const visible=[];
+  for (let index=0;index<faces.length;index+=skip) {
+    const triangle=faces[index];
+    const projected=triangle.map(id=>screenPoints[id]);
+    if (projected.every(([x])=>x<0) || projected.every(([x])=>x>width) ||
+        projected.every(([,y])=>y<0) || projected.every(([,y])=>y>height)) continue;
+    const [a,b,c]=projected;
+    const area=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+    if (Math.abs(area)<.25) continue;
+    const normal=faceNormal(triangle.map(id=>points[id].xyz));
+    if (normal) visible.push({triangle,projected,normal,depth:a[2]+b[2]+c[2]});
+  }
+  return visible;
+}
+
+function drawMesh(ctx,faces,points,material,angle,pitch) {
   const light=[-.36+Math.sin(angle)*.42,-.49-Math.sin(pitch)*.29,-.66];
-  const order=faces.filter((_,index)=>index%skip===0).map(triangle=>{
-    const projected=triangle.map(index=>screenPoints[index]);
-    return {triangle,projected,depth:projected.reduce((sum,p)=>sum+p[2],0)};
-  }).sort((a,b)=>b.depth-a.depth);
+  faces.sort((a,b)=>b.depth-a.depth);
   ctx.lineWidth=.6;
-  for (const {triangle,projected} of order) {
-    const normal=faceNormal(triangle.map(i=>points[i].xyz));
-    if (!normal) continue;
+  for (const {triangle,projected,normal} of faces) {
     const shade=Math.round(104+95*Math.min(1,Math.abs(normal.reduce((n,x,i)=>n+x*light[i],0))));
     ctx.fillStyle='rgb('+shade+','+(shade+12)+','+(shade+17)+')';
     ctx.strokeStyle=ctx.fillStyle;
@@ -263,17 +274,20 @@ export function paintScan(canvas,{image,layers,model,bounds,selected,target,refe
   if (shown==='coords') drawCoordinates(ctx,project,origin,step,grids,false,w,h);
   const rendered=model.samples.map((sample,index)=>({sample,screen:screenPoints[index],id:index}));
   const faces=mesh?.faces??(layer==='mesh'?model.triangles??[]:[]);
-  const covered=new Set(faces.flat());
+  // Only drawn faces replace their vertices. Preserve points from faces omitted at preview resolution.
+  const drawnFaces=visibleMeshFaces(faces,screenPoints,meshPoints,w,h);
+  const covered=new Set();
+  for (const {triangle} of drawnFaces) for (const id of triangle) covered.add(id);
   rendered.sort((a,b)=>b.screen[2]-a.screen[2]);
-  ctx.globalAlpha=faces.length?.5:1;
+  ctx.globalAlpha=drawnFaces.length?.78:1;
   for (const {sample,screen:[x,y],id} of rendered) {
-    if (covered.has(id)) continue;
+    if (covered.has(id) || x<-2 || y<-2 || x>w+2 || y>h+2) continue;
     const shade=Math.round(sample.tone*.39+75);
     ctx.fillStyle='rgb('+shade+','+(shade+54)+','+(shade+33)+')';
     ctx.fillRect(x-1,y-1,2.5,2.5);
   }
   ctx.globalAlpha=1;
-  if (faces.length) drawMesh(ctx,faces,screenPoints,meshPoints,material,angle,pitch);
+  if (drawnFaces.length) drawMesh(ctx,drawnFaces,meshPoints,material,angle,pitch);
   if (area) drawDetailBox(ctx,area,project);
   if (shown==='coords') drawCoordinates(ctx,project,origin,step,grids,true,w,h);
   if (path?.length) drawCameraPath(ctx,project,path,currentCamera);

@@ -595,7 +595,7 @@ export function bindScanWorkspace() {
       shown='model';
       bounds=scanBounds(model);
       layers=scanDepthLayers(model,photoView);
-      layer=model.triangles?.length?'mesh':'points';
+      layer=model.triangles?.length?'surface':'points';
       observations=new Map(result.observations?.map(entry=>[entry.index,entry.points]));
       retainPoses(result.poses);
     } else {
@@ -913,6 +913,7 @@ export function bindScanWorkspace() {
     pressed('layer',layer);
     pressed('reference',referenceMode);
     $('scan-view-label').textContent=!isDepth?({surface:'Rovné plochy',mesh:'Síť skenu',points:'Mračno bodů'}[layer]):source==='photo'?'Odhad z fotky':'Po 3D korekci';
+    if (!isDepth) $('scan-view-label').textContent+=' · '+formats.format((detail.candidate??model).samples.length)+' bodů';
     root.querySelector('[data-scan-layer="mesh"]').disabled=!model.triangles?.length;
     root.querySelector('[data-scan-layer="surface"]').disabled=!model.triangles?.length;
     $('scan-textures').disabled=layer==='points';

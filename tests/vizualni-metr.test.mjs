@@ -956,3 +956,36 @@ test('coverage suggests an interior gap and a locally weak patch using the exist
   assert.deepEqual(scanCoverageHints(legacy,records,6).map(({kind})=>kind),['gap']);
   assert.deepEqual(scanCoverageHints(model,records.slice(0,2),6),[]);
 });
+
+test('scan preview draws points when its face budget omits the corresponding triangles',async()=>{
+  const {paintScan}=await import('../module-src/vizualni-metr/scan-display.mjs');
+  const samples=[],triangles=[];
+  const faceCount=3402;
+  for(let i=0;i<faceCount;i++){
+    const start=samples.length;
+    for(const xyz of [[-.5,-.5,0],[.5,-.5,0],[.5,.5,0]]) samples.push({xyz,tone:120});
+    triangles.push([start,start+1,start+2]);
+  }
+  // Also keep the points from an edge-on face selected for drawing.
+  samples[2].xyz=[0,-.5,0];
+  const calls={points:0,faces:0};
+  const context={
+    setTransform(){},fillRect(...args){if(args[2]===2.5)calls.points++;},
+    beginPath(){},moveTo(){},lineTo(){},closePath(){},stroke(){},fill(){calls.faces++;},
+    save(){},restore(){},setLineDash(){}
+  };
+  const canvas={clientWidth:400,clientHeight:400,getContext:()=>context};
+  const previousWindow=globalThis.window;
+  globalThis.window={devicePixelRatio:1};
+  try {
+    const projection=paintScan(canvas,{model:{samples,triangles},bounds:{extent:2},
+      selected:[],references:[],angle:0,pitch:0,zoom:1,origin:[0,0,0],layer:'mesh',shown:'model',mode:'length'});
+    assert.equal(calls.faces,faceCount/2-1);
+    assert.equal(calls.points,(faceCount/2+1)*3);
+    assert.equal(projection.faces.length,faceCount);
+    assert.equal(projection.rendered.length,samples.length);
+  } finally {
+    if(previousWindow===undefined)delete globalThis.window;
+    else globalThis.window=previousWindow;
+  }
+});
