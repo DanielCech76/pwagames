@@ -103,10 +103,10 @@ function usablePose(view) {
     rows.every(row => Math.abs(Math.hypot(...row)-1)<.08);
 }
 
-function consensus(matches,first,pixel) {
+function consensus(matches,first,pixel,agreement=.16) {
   let best=[];
   for (const candidate of matches) {
-    const group=matches.filter(other => distance(candidate.xyz,other.xyz)<.16*distance(candidate.xyz)).sort((a,b) => b.score-a.score);
+    const group=matches.filter(other => distance(candidate.xyz,other.xyz)<agreement*distance(candidate.xyz)).sort((a,b) => b.score-a.score);
     if (group.length>best.length) best=group;
   }
   if (best.length<2 || !best.some((a,i) => best.slice(i+1).some(b =>
@@ -267,14 +267,14 @@ export function aidScanViews(views) {
   });
 }
 
-export function reconstructScan(views,onProgress=()=>{},crop=[0,0,1,1],refinePoses=true) {
+export function reconstructScan(views,onProgress=()=>{},crop=[0,0,1,1],refinePoses=true,sampling={}) {
   if (views.length<3 || !usablePose(views[0])) return null;
   const [first,...rest]=[views[0],...views.slice(1).filter(usablePose)].map(describe);
   const pairs=rest.map(target=>refinePoses?refineScanPose(first,target):target).map(target => [matchingSetup(first,target),matchingSetup(target,first)]).filter(([pair]) => pair.baseline>1e-8);
   const {width,height,intrinsics}=first.view;
   const model={width,height,intrinsics,samples:[],views:1+pairs.length};
   if (pairs.length<2) return model;
-  const step=Math.max(4,Math.round(Math.max(width,height)/78));
+  const step=sampling.step??Math.max(4,Math.round(Math.max(width,height)/78));
   const [left,top,right,bottom]=crop;
   const firstPixel=value=>Math.max(radius,radius+Math.ceil((value-radius)/step)*step);
   for (let y=firstPixel(top*height);y<Math.min(height-radius,bottom*height);y+=step) {
@@ -290,7 +290,7 @@ export function reconstructScan(views,onProgress=()=>{},crop=[0,0,1,1],refinePos
         const xyz=triangulate(first.view,point,target,correspondence);
         if (xyz) matches.push({ xyz, target, center:forward.to.center, baseline:forward.baseline, score:hit.score, match:correspondence });
       }
-      const chosen=consensus(matches,first,{x,y});
+      const chosen=consensus(matches,first,{x,y},sampling.agreement);
       if (chosen) model.samples.push({...chosen,x,y,tone:first.view.gray[y*width+x]});
     }
   }

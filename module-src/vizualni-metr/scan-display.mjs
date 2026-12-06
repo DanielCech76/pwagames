@@ -226,7 +226,7 @@ function drawCameraPath(ctx,project,poses,current) {
   }
 }
 
-export function paintScan(canvas,{image,layers,model,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,shown,source,mode,measurement,path,currentCamera,surfaces,material,area,coverage=[],visibleHeight=canvas.clientHeight}) {
+export function paintScan(canvas,{image,layers,model,bounds,selected,target,references,angle,pitch,zoom,origin,step,grids,layer,shown,source,mode,measurement,path,currentCamera,surfaces,material,area,coverage=[],newSince=Infinity,visibleHeight=canvas.clientHeight}) {
   const w=canvas.clientWidth,h=canvas.clientHeight;
   if (!w || !h || !model) return null;
   const dpr=Math.min(2,window.devicePixelRatio || 1);
@@ -283,7 +283,7 @@ export function paintScan(canvas,{image,layers,model,bounds,selected,target,refe
   for (const {sample,screen:[x,y],id} of rendered) {
     if (covered.has(id) || x<-2 || y<-2 || x>w+2 || y>h+2) continue;
     const shade=Math.round(sample.tone*.39+75);
-    ctx.fillStyle='rgb('+shade+','+(shade+54)+','+(shade+33)+')';
+    ctx.fillStyle=id>=newSince?'#c2ff76':'rgb('+shade+','+(shade+54)+','+(shade+33)+')';
     ctx.fillRect(x-1,y-1,2.5,2.5);
   }
   ctx.globalAlpha=1;

@@ -361,19 +361,52 @@ export function preferRecoveredScan(previous,recovered) {
     (after>before || recovered.samples.length>(previous?.samples.length??0));
 }
 
-export function densifyRecoveredScan(model,inputs,progress=()=>{}) {
+function spatialMatches(samples,voxel) {
+  const bins=new Map();
+  const cell=xyz=>xyz.map(value=>Math.floor(value/voxel));
+  const add=(xyz,id)=>{
+    const key=cell(xyz).join(',');
+    if(!bins.has(key))bins.set(key,[]);
+    bins.get(key).push(id);
+  };
+  samples.forEach(({xyz},id)=>add(xyz,id));
+  return {
+    add,
+    nearby(xyz) {
+      const [x,y,z]=cell(xyz);
+      let nearest=null,limit=voxel;
+      for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++){
+        for(const id of bins.get([x+dx,y+dy,z+dz].join(','))??[]){
+          const gap=distance(xyz,samples[id].xyz);
+          if(gap<limit){nearest=id;limit=gap;}
+        }
+      }
+      return nearest;
+    }
+  };
+}
+
+export function densifyRecoveredScan(model,inputs,progress=()=>{},sampling={}) {
   const source=new Map(inputs.map(frame=>[frame.index,frame]));
-  const marks=new Map(model.observations.map(row=>[row.index,row.points]));
-  const poses=model.poses.filter(pose=>pose.verified);
+  const marks=new Map((model.observations??=[]).map(row=>[row.index,row.points]));
+  const poses=model.poses.filter(pose=>pose.verified && source.has(pose.index));
+  const byIndex=new Map(poses.map(pose=>[pose.index,pose]));
+  const existingImageSamples=model.imageSamples??=model.samples.filter(sample=>Number.isFinite(sample.x) && Number.isFinite(sample.y));
+  for (const pose of poses) if (!marks.has(pose.index)) {
+    const points=[];
+    marks.set(pose.index,points);
+    model.observations.push({index:pose.index,points});
+  }
   const sets=new Map([...marks].map(([key,points])=>[key,new Set(points.map(point=>point.id))]));
-  const selected=new Set();
-  for(let i=0;i<poses.length;i+=Math.max(1,Math.floor(poses.length/5)))selected.add(poses[i]);
-  const anchors=[...selected].slice(0,6);
+  const anchors=sampling.indices?sampling.indices.map(index=>byIndex.get(index)).filter(Boolean):
+    poses.filter((_,i)=>!(i%Math.max(1,Math.floor(poses.length/5)))).slice(0,6);
   const views=new Map();
+  const spatial=sampling.voxel>0?spatialMatches(model.samples,sampling.voxel):null;
+  const faces=spatial?new Set(model.triangles.map(triangle=>triangle.slice().sort((a,b)=>a-b).join(','))):null;
   function view(pose) {
     if (views.has(pose.index)) return views.get(pose.index);
     const input=source.get(pose.index);
-    const ratio=322/Math.max(input.width,input.height);
+    const ratio=(sampling.longEdge??322)/Math.max(input.width,input.height);
     const width=Math.round(input.width*ratio),height=Math.round(input.height*ratio);
     const gray=new Uint8Array(width*height);
     for(let y=0;y<height;y++)for(let x=0;x<width;x++){
@@ -389,28 +422,43 @@ export function densifyRecoveredScan(model,inputs,progress=()=>{}) {
     const own=sets.get(anchor.index);
     const neighbors=poses.filter(pose=>pose!==anchor && Math.abs(pose.index-anchor.index)<=8).map(pose=>({
       pose,common:marks.get(pose.index).reduce((count,point)=>count+Number(own.has(point.id)),0)
-    })).filter(({common})=>common>=14).sort((a,b)=>b.common-a.common).slice(0,4);
+    })).filter(({common})=>common>=14).sort((a,b)=>b.common-a.common).slice(0,sampling.neighbors??4);
     if(neighbors.length<2)continue;
     const first=view(anchor);
-    const geometry=reconstructScan([first,...neighbors.map(({pose})=>view(pose))],undefined,undefined,false);
+    const geometry=reconstructScan([first,...neighbors.map(({pose})=>view(pose))],undefined,undefined,false,sampling);
     if(!geometry?.samples.length)continue;
-    const offset=model.samples.length,origin=cameraCenter(first);
-    for(const entry of geometry.samples) {
+    const origin=cameraCenter(first);
+    const mapped=geometry.samples.map(entry=>{
       const xyz=toWorldDirection(first,entry.xyz).map((value,k)=>value+origin[k]);
+      const old=spatial?.nearby(xyz);
+      if(old!=null)return old;
+      if(spatial && model.samples.length>=50000)return null;
       const id=model.samples.length;
       const x=Math.floor((entry.x+.5)*model.width/first.width),y=Math.floor((entry.y+.5)*model.height/first.height);
+      const isReference=anchor.index===(model.referenceIndex??0);
       const sample={id,xyz,tone:entry.tone,support:entry.support,observations:entry.viewIds.length,
-        ...(anchor.index===model.referenceIndex?{x,y}:{})};
+        ...(isReference?{x,y}:{})};
       model.samples.push(sample);
-      if(anchor.index===model.referenceIndex)model.imageSamples.push(sample);
+      spatial?.add(xyz,id);
+      if(isReference)existingImageSamples.push(sample);
       for(const viewId of entry.viewIds) {
-        const pose=poses.find(p=>p.index===viewId), local=toCamera(pose,xyz), q=project(pose,local);
+        const pose=byIndex.get(viewId), local=toCamera(pose,xyz), q=project(pose,local);
         if(local[2]>0 && q.x>=0 && q.x<1 && q.y>=0 && q.y<1)marks.get(viewId).push({
-          id,x:Math.floor(q.x*model.width),y:Math.floor(q.y*model.height)
+          id,x:Math.floor(q.x*pose.width),y:Math.floor(q.y*pose.height)
         });
       }
+      return id;
+    });
+    for(const face of scanTriangles(geometry.samples,geometry.step,first.intrinsics)){
+      const triangle=face.map(i=>mapped[i]);
+      if(spatial){
+        if(triangle.includes(null) || new Set(triangle).size<3)continue;
+        const key=triangle.slice().sort((a,b)=>a-b).join(',');
+        if(faces.has(key))continue;
+        faces.add(key);
+      }
+      model.triangles.push(triangle);
     }
-    model.triangles.push(...scanTriangles(geometry.samples,geometry.step,first.intrinsics).map(face=>face.map(id=>id+offset)));
   }
   return model;
 }

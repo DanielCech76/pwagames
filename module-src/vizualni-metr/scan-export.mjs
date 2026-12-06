@@ -54,7 +54,8 @@ export async function scanExportEntries({sequence,model,poses,observations,refer
     poseConvention:'World to camera, row-major 3x4. Camera X right, Y down, Z forward. Origin at reconstruction reference camera (first selected camera by default). Intrinsics and observations refer to pose width/height; JPEG has same field of view.',
     frames,detailFrames,referenceCalibration:{factor,pointsUnit:'relative',references},geometry:model?{
       samples:model.samples.length,triangles:model.triangles.length,pruned:model.pruned,joined:model.joined,skipped:model.skipped,
-      ...(model.method?{method:model.method,referenceIndex:model.referenceIndex}:{})
+      ...(model.method?{method:model.method,referenceIndex:model.referenceIndex}:{}),
+      ...(model.refinement?{refinement:model.refinement}:{})
     }:null
   },null,2));
   files['sledovane-body.json']=utf8.encode(JSON.stringify(sequence.map(frame=>({index:frame.index,tracked:frame.track?.tracked??0,

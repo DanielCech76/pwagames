@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b2018">
+  <title>Vizuální metr</title>
+  <link rel="stylesheet" href="./style.css">
+  <script data-module-id="vizualni-metr" src="./bridge.js"></script>
+  <script src="./fflate.js" defer></script>
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-series" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
+  <symbol id="i-points" viewBox="0 0 24 24"><circle cx="5" cy="17" r="3"/><circle cx="19" cy="7" r="3"/><path d="m8 15 8-6"/></symbol>
+  <symbol id="i-ruler" viewBox="0 0 24 24"><path d="m2 16 14-14 6 6L8 22zM6 12l3 3m1-7 3 3m1-7 3 3"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+  <symbol id="i-plane" viewBox="0 0 24 24"><path d="M7 4h14l-4 16H3zM6 9h14m-15 6h13"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1"/><path d="m3 17 6-5 4 3 3-4 5 5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><path d="M7 4h10l4 16H3L7 4Zm4 0-1 16m3-16 1 16M5 11h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="i-reset-view" viewBox="0 0 24 24"><path d="M4 10V4m0 6h6m-5.8-.2a8 8 0 1 1 1.2 7.6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="i-detail" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5m0 8v5h-5m-8 0H3v-5m9-8v8m-4-4h8"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.5 2.6c-1.2.7-1.5 1.4-1.5 2.4m0 3h.01"/></symbol>
+</svg>
+<main id="meter" hidden>
+  <header>
+    <button id="back" class="icon" aria-label="Zpět do kolekce" title="Zpět do kolekce"><svg><use href="#i-back"/></svg></button>
+    <h1>Vizuální metr</h1>
+    <button id="photo-files" class="icon" aria-label="Otevřít uloženou fotografii" title="Otevřít uloženou fotografii" hidden><svg><use href="#i-image"/></svg></button>
+    <button id="workspace-toggle" class="icon" aria-label="Otevřít kalibraci" title="Otevřít kalibraci" aria-pressed="false" hidden><svg><use id="workspace-icon" href="#i-grid"/></svg></button>
+    <button id="export" class="icon" aria-label="Exportovat diagnostiku" title="Exportovat diagnostiku" disabled><svg><use href="#i-download"/></svg></button>
+    <button id="help" class="icon" aria-label="Nápověda" title="Nápověda"><svg><use href="#i-help"/></svg></button>
+  </header>
+  <div id="capture-tabs" class="switch" aria-label="Způsob fotografování">
+    <button data-capture="single" aria-pressed="true"><svg><use href="#i-camera"/></svg>Jeden snímek</button>
+    <button data-capture="series" aria-pressed="false"><svg><use href="#i-series"/></svg>Série</button>
+    <button data-capture="scan" aria-pressed="false"><svg><use href="#i-grid"/></svg>3D sken</button>
+    <button data-capture="plane" aria-pressed="false"><svg><use href="#i-plane"/></svg>Rovina</button>
+  </div>
+  <div id="scan-restore" class="sheet scan-capture-guide" hidden>
+    <p id="scan-restore-summary" role="status"></p>
+    <div class="scan-row">
+      <button id="scan-resume" type="button" class="primary">Obnovit průjezd</button>
+      <button id="scan-discard" type="button">Začít nový</button>
+    </div>
+  </div>
+  <section id="scan-workspace" hidden aria-labelledby="scan-title">
+    <h2 id="scan-title" class="scan-heading">3D sken z videa</h2>
+    <div id="scan-capture">
+      <div class="scan-live-stage">
+        <video id="scan-video" aria-label="Živý pohled kamery" muted playsinline hidden></video>
+        <canvas id="scan-live-overlay" aria-label="Poslední záběr se sledovanými body" hidden></canvas>
+      </div>
+      <div class="sheet scan-capture-guide">
+        <p>Posouvejte telefon pomalu do strany. Blízký objekt i cíl v pozadí držte v záběru.</p>
+        <div class="scan-settings">
+          <label for="scan-rate">Frekvence (snímků/s)<input id="scan-rate" type="number" min="0.5" max="5" step="0.5" value="2"></label>
+          <label for="scan-limit">Max. snímků<input id="scan-limit" type="number" min="3" max="50" step="1" value="50"></label>
+        </div>
+        <label class="scan-check"><input id="scan-use-sensors" type="checkbox" checked> Využít senzory telefonu při snímání kamerou</label>
+        <button id="scan-test-sensors" type="button">Otestovat senzory telefonu</button>
+        <p id="scan-sensor-test-status" role="status"></p>
+        <p id="scan-sensors-status" role="status"></p>
+        <div class="actions">
+          <button id="scan-camera" type="button" class="primary">Zapnout kameru</button>
+          <button id="scan-open" type="button">Vybrat video</button>
+          <input id="scan-file" type="file" accept="video/*" hidden>
+          <button id="scan-record" type="button" class="primary" hidden>Zachytit průjezd</button>
+          <button id="scan-finish" type="button" hidden>Vyhodnotit sken</button>
+          <button id="scan-reset" type="button" hidden>Nový průjezd</button>
+        </div>
+        <div id="scan-capture-progress" hidden>
+          <p id="scan-count"></p>
+          <label class="scan-check"><input id="scan-live-points" type="checkbox" checked> Sledované body ve snímku</label>
+          <p id="scan-tracking-status"></p><p id="scan-live-geometry"></p>
+          <progress id="scan-coverage" max="50" value="0" aria-label="Zachycené záběry"></progress>
+        </div>
+      </div>
+    </div>
+    <div class="sheet scan-status-row">
+      <p id="scan-save-status"></p>
+      <p id="scan-sensor-usage"></p>
+      <p id="scan-status" role="status"></p><progress id="scan-progress" aria-label="Výpočet 3D skenu" hidden></progress>
+    </div>
+    <div id="scan-result" hidden>
+      <div id="scan-stage">
+        <canvas id="scan-canvas" tabindex="0" aria-label="Vyberte bod na snímku nebo v 3D modelu"></canvas>
+        <div id="scan-spectrum" aria-label="Spektrum vzdálenosti"><span>Dál</span><i><b id="scan-spectrum-mark" hidden></b></i><span>Blíž</span></div>
+        <span id="scan-view-label"></span>
+        <button type="button" class="icon" id="scan-reset-view" aria-label="Obnovit pohled"><svg aria-hidden="true"><use href="#i-reset-view"/></svg></button>
+        <div id="scan-refine-status" hidden>
+          <div>
+            <p id="scan-refine-message" role="status"></p>
+            <progress id="scan-refine-progress" max="3" aria-label="Průběh zpřesňování" hidden></progress>
+          </div>
+          <button type="button" id="scan-refine-stop" hidden>Zastavit</button>
+        </div>
+        <p id="scan-pick-detail" role="status" hidden>Klepněte na část modelu k dosnímání.</p>
+      </div>
+      <div id="scan-dock" role="group" aria-label="Nástroje skenu">
+        <button type="button" data-scan-panel="view" aria-controls="scan-drawer" aria-expanded="false"><svg aria-hidden="true"><use href="#i-eye"/></svg><span>Pohled</span></button>
+        <button type="button" data-scan-panel="measure" aria-controls="scan-drawer" aria-expanded="false">
+          <svg aria-hidden="true"><use href="#i-ruler"/></svg><span><strong id="scan-dock-mode">Měřit</strong><small id="scan-dock-step" hidden></small></span>
+        </button>
+        <button type="button" data-scan-panel="detail" aria-controls="scan-drawer" aria-expanded="false"><svg aria-hidden="true"><use href="#i-detail"/></svg><span>Dosnímat</span></button>
+      </div>
+      <section id="scan-drawer" aria-labelledby="scan-drawer-title" hidden>
+        <div class="scan-drawer-heading">
+          <h3 id="scan-drawer-title"></h3>
+          <button type="button" id="scan-drawer-close" aria-label="Zavřít panel"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <div id="scan-drawer-view" class="scan-result-controls" hidden>
+          <div class="scan-row" aria-label="Pohled 3D skenu">
+            <button type="button" data-scan-view="depth" aria-pressed="true">Korekce hloubky</button>
+            <button type="button" data-scan-view="model" aria-pressed="false">3D model</button>
+            <button type="button" data-scan-view="coords" aria-pressed="false">Souřadnice</button>
+            <button type="button" data-scan-view="replay" aria-pressed="false">Průlet</button>
+          </div>
+          <div id="scan-source" class="switch" aria-label="Zdroj hloubkové mapy">
+            <button type="button" data-scan-source="photo" aria-pressed="false">Odhad z fotky</button>
+            <button type="button" data-scan-source="scan" aria-pressed="true">Po 3D korekci</button>
+          </div>
+          <div id="scan-orbit" class="scan-row" hidden>
+            <button type="button" data-scan-turn="-1" aria-label="Otočit doleva">‹</button>
+            <button type="button" data-scan-turn="1" aria-label="Otočit doprava">›</button>
+            <button type="button" data-scan-zoom="-1" aria-label="Oddálit model">−</button>
+            <button type="button" data-scan-zoom="1" aria-label="Přiblížit model">+</button>
+            <span>Tahem otočíte, dvěma prsty přiblížíte.</span>
+            <label class="scan-check"><input type="checkbox" id="scan-show-path" checked> Dráha kamery</label>
+          </div>
+          <div id="scan-surface-options" hidden>
+            <div class="scan-row" role="group" aria-label="Pohled na model">
+              <button type="button" data-scan-preset="front">Zepředu</button>
+              <button type="button" data-scan-preset="iso">Šikmo</button>
+              <button type="button" data-scan-preset="top">Shora</button>
+            </div>
+            <label class="scan-check"><input type="checkbox" id="scan-textures" checked> Textury ze snímků</label>
+          </div>
+          <div id="scan-layers" class="switch" aria-label="Vrstva 3D modelu" hidden>
+            <button type="button" data-scan-layer="surface" aria-pressed="false">Rovné plochy</button>
+            <button type="button" data-scan-layer="mesh" aria-pressed="true">Síť skenu</button>
+            <button type="button" data-scan-layer="points" aria-pressed="false">Body</button>
+          </div>
+          <div id="scan-coordinates-panel" hidden>
+            <div class="scan-row"><strong>Posun počátku O</strong><output id="scan-origin-values" aria-live="polite"></output></div>
+            <div class="scan-row" role="group" aria-label="Osy povolené pro posun">
+              <span>Posun v 1–2 osách</span>
+              <button type="button" data-scan-axis="0" aria-pressed="true">X</button>
+              <button type="button" data-scan-axis="1" aria-pressed="false">Y</button>
+              <button type="button" data-scan-axis="2" aria-pressed="true">Z</button>
+            </div>
+            <label data-axis-control="0">Posun X <input type="range" min="-100" max="100" step="1" value="0" data-scan-shift="0"></label>
+            <label data-axis-control="1" hidden>Posun Y <input type="range" min="-100" max="100" step="1" value="0" data-scan-shift="1"></label>
+            <label data-axis-control="2">Posun Z <input type="range" min="-100" max="100" step="1" value="0" data-scan-shift="2"></label>
+            <div class="scan-row"><span id="scan-grid-caption">Mřížky</span>
+              <label><input type="checkbox" data-scan-grid="0" checked> YZ</label>
+              <label><input type="checkbox" data-scan-grid="1" checked> XZ</label>
+              <label><input type="checkbox" data-scan-grid="2" checked> XY</label>
+            </div>
+            <small id="scan-point-coordinates"></small>
+          </div>
+          <button type="button" class="primary" id="scan-refine-saved" hidden>Zpřesnit ve 3 průchodech</button>
+          <details id="scan-result-info"><summary>Informace o skenu</summary></details>
+          <button type="button" id="scan-recover-saved" hidden>Znovu spojit uložené snímky</button>
+          <button type="button" id="scan-new">Nový sken</button>
+        </div>
+        <div id="scan-replay" class="scan-result-controls" hidden>
+          <div class="switch" aria-label="Vrstva průletu">
+            <button type="button" data-scan-replay="image" aria-pressed="false">Obraz</button>
+            <button type="button" data-scan-replay="mixed" aria-pressed="true">Obraz + body</button>
+            <button type="button" data-scan-replay="cloud" aria-pressed="false">Jen mračno</button>
+          </div>
+          <label for="scan-timeline">Snímek průletu</label>
+          <input id="scan-timeline" type="range" min="0" max="0" step="1" value="0">
+          <div class="scan-row">
+            <button type="button" id="scan-play">Přehrát</button>
+            <output id="scan-time"></output>
+          </div>
+          <p id="scan-pose-status"></p>
+        </div>
+        <div id="scan-detail-tools" hidden>
+          <div id="scan-detail-actions" class="scan-row">
+            <button type="button" id="scan-detail-coverage" aria-pressed="false">Najít místa k dosnímání</button>
+            <button type="button" id="scan-detail-choose" aria-pressed="false">Označit oblast</button>
+          </div>
+          <div id="scan-detail-suggestions" hidden>
+            <p id="scan-detail-coverage-summary" role="status"></p>
+            <div class="scan-row" id="scan-detail-hints" aria-label="Navržené oblasti"></div>
+          </div>
+          <div id="scan-detail-preview">
+            <div class="scan-detail-media">
+              <canvas id="scan-detail-guide" aria-label="Referenční snímek s označenou oblastí" hidden></canvas>
+              <video id="scan-detail-video" playsinline muted hidden aria-label="Živý náhled dosnímání"></video>
+            </div>
+            <div id="scan-detail-selection" hidden>
+              <label for="scan-detail-size">Velikost oblasti</label>
+              <input type="range" id="scan-detail-size" min="4" max="40" value="15">
+              <button type="button" id="scan-detail-start" class="primary" hidden>Dosnímat oblast</button>
+            </div>
+          </div>
+          <div id="scan-detail-active" hidden>
+            <div class="scan-row">
+              <button type="button" id="scan-detail-open">Zapnout kameru</button>
+              <button type="button" id="scan-detail-capture">Zachytit detail</button>
+              <button type="button" id="scan-detail-import">Přidat video</button>
+              <input type="file" id="scan-detail-file" accept="video/*" hidden>
+              <button type="button" id="scan-detail-photos">Přidat fotky</button>
+              <input type="file" id="scan-detail-photo-files" accept="image/*" multiple hidden>
+            </div>
+            <p id="scan-detail-count"></p>
+            <div class="scan-row">
+              <button type="button" id="scan-detail-run">Vypočítat detail</button>
+              <button type="button" id="scan-detail-cancel">Ukončit dosnímání</button>
+            </div>
+            <div id="scan-detail-compare" hidden>
+              <div class="scan-row" role="group" aria-label="Porovnání detailu">
+                <button type="button" id="scan-detail-before" aria-pressed="true">Před</button>
+                <button type="button" id="scan-detail-after" aria-pressed="false">Po</button>
+                <button type="button" class="primary" id="scan-detail-accept">Přijmout detail</button>
+              </div>
+            </div>
+          </div>
+          <button type="button" id="scan-detail-revert" hidden>Vrátit poslední změnu modelu</button>
+          <p id="scan-detail-status" role="status"></p>
+        </div>
+        <div id="scan-measure-tools" class="scan-result-controls" hidden>
+          <div class="switch" aria-label="Typ měření ve skenu">
+            <button type="button" data-scan-mode="range" aria-pressed="true">Od kamery</button>
+            <button type="button" data-scan-mode="length" aria-pressed="false">Bod–bod</button>
+            <button type="button" data-scan-mode="area" aria-pressed="false">Plocha</button>
+            <button type="button" data-scan-mode="scale" aria-pressed="false">Měřítko</button>
+          </div>
+          <form id="scan-scale" hidden>
+            <div class="switch" aria-label="Typ reference">
+              <button type="button" data-scan-reference="segment" aria-pressed="true">Známý úsek</button>
+              <button type="button" data-scan-reference="range" aria-pressed="false">Od kamery k bodu</button>
+            </div>
+            <label id="scan-known-label" for="scan-known">Známá délka mezi dvěma body v cm</label>
+            <div class="scan-row"><input id="scan-known" inputmode="decimal" autocomplete="off"><button type="submit" class="primary" id="scan-apply">Přidat referenci</button></div>
+            <label class="scan-check"><input id="scan-control" type="checkbox"> Jen ke kontrole</label>
+            <div id="scan-references" aria-label="Uložené reference"></div>
+          </form>
+          <div id="scan-comparison">
+            <div><small>Odhad z fotky</small><output id="scan-automatic">—</output></div>
+            <div><small>Po 3D korekci</small><output id="scan-corrected">—</output></div>
+          </div>
+          <output id="scan-measurement" aria-live="polite" hidden></output>
+          <p id="scan-hint" role="status"></p>
+          <div class="scan-row">
+            <small id="scan-scale-status"></small>
+            <button type="button" id="scan-undo">Vrátit bod</button>
+          </div>
+          <button type="button" id="scan-pick-measure" class="primary">Vybrat v obrazu</button>
+        </div>
+      </section>
+    </div>
+  </section>
+  <div id="measure-tabs" class="switch" aria-label="Typ měření" hidden>
+    <button data-mode="camera" aria-pressed="true"><svg><use href="#i-camera"/></svg>Od kamery</button>
+    <button data-mode="pair" aria-pressed="false"><svg><use href="#i-points"/></svg>Bod–bod</button>
+    <button data-mode="plane" aria-pressed="false"><svg><use href="#i-plane"/></svg>Rovina</button>
+  </div>
+  <section id="scene" aria-label="Obraz kamery">
+    <video id="video" playsinline muted hidden></video>
+    <div id="target" aria-hidden="true" hidden></div>
+    <p id="frame-count" hidden></p>
+    <div id="photo-area" hidden>
+      <canvas id="photo" aria-label="Pořízený snímek"></canvas>
+      <canvas id="marks" aria-label="Plocha pro výběr bodů" tabindex="0"></canvas>
+    </div>
+    <div id="zoom-tools" aria-label="Přiblížení snímku" hidden>
+      <button id="zoom-out" aria-label="Oddálit" title="Oddálit">−</button>
+      <button id="zoom-reset" aria-label="Obnovit zobrazení celého snímku" title="Celý snímek">1×</button>
+      <button id="zoom-in" aria-label="Přiblížit" title="Přiblížit">+</button>
+    </div>
+    <button id="dimension-toggle" aria-pressed="true" aria-label="Rozměry ve snímku" hidden><svg><use href="#i-ruler"/></svg><span>Rozměry</span></button>
+    <button id="depth-toggle" aria-pressed="false" title="Barevná mapa vzdáleností" hidden>Hloubka</button>
+    <div id="depth-legend" hidden>
+      <span id="depth-legend-near"></span><span class="depth-gradient"></span><span id="depth-legend-far"></span>
+    </div>
+    <div id="range-image-points" hidden></div>
+    <div id="range-spectrum" role="group" aria-label="Spektrum původní hloubky" hidden>
+      <span class="spectrum-end spectrum-far">Dál</span>
+      <div class="spectrum-track" aria-hidden="true"></div>
+      <span class="spectrum-end spectrum-near">Blíž</span>
+      <div class="spectrum-columns" aria-hidden="true"><span>Auto</span><span>Zadáno</span><span>Po korekci</span></div>
+      <div id="spectrum-points"></div>
+      <small id="spectrum-overflow" hidden></small>
+    </div>
+    <canvas id="loupe" width="100" height="100" aria-hidden="true" hidden></canvas>
+    <div id="welcome">
+      <svg><use href="#i-camera"/></svg>
+      <p>Vyfoťte scénu a označte místo, které chcete změřit.</p>
+      <button id="enable-camera" class="primary">Zapnout kameru</button>
+      <button id="open-files">Vybrat snímek</button>
+      <input id="files" type="file" accept="image/*" hidden>
+    </div>
+  </section>
+  <section id="capture-controls" class="sheet">
+    <p id="capture-instruction">Zamiřte a vyfoťte scénu</p>
+    <div class="shoot-row">
+      <button id="shutter" aria-label="Vyfotit" title="Vyfotit" disabled></button>
+      <div id="shots" aria-label="Snímky v sérii" hidden></div>
+    </div>
+  </section>
+  <section id="result" class="sheet" hidden>
+    <h2 id="result-title">Od kamery</h2>
+    <div id="plane-tools" hidden>
+      <div class="switch" aria-label="Měření v rovině">
+        <button id="plane-length" aria-pressed="true" type="button">Délka</button>
+        <button id="plane-area" aria-pressed="false" type="button">Plocha</button>
+      </div>
+      <label id="plane-choice-label" for="plane-choice">Referenční rovina</label>
+      <select id="plane-choice"></select>
+    </div>
+    <output id="distance" aria-live="polite">—</output>
+    <p id="method"></p>
+    <p id="surface-selection" role="status" hidden></p>
+    <p id="quality"></p>
+    <p id="range-comparison"></p>
+    <section id="surface-controls" hidden aria-label="Měření plochy">
+      <div class="actions">
+        <button id="surface-remove" class="icon" type="button" aria-label="Odebrat vybraný vrchol" title="Odebrat vybraný vrchol" disabled><svg><use href="#i-trash"/></svg></button>
+        <button id="surface-undo" type="button" aria-label="Odebrat poslední vrchol" title="Odebrat poslední vrchol">↶</button>
+        <button id="surface-clear" type="button">Nový obrys</button>
+        <button id="surface-save" type="button">Přidat díl do součtu</button>
+      </div>
+      <details id="surface-parts" hidden><summary id="surface-total"></summary><div id="surface-list"></div></details>
+    </section>
+    <div class="actions">
+      <button id="retake" class="primary"><svg><use href="#i-camera"/></svg><span>Nový snímek</span></button>
+      <button id="compare" hidden>Porovnat</button>
+    </div>
+  </section>
+  <section id="area-review" class="sheet" hidden>
+    <div class="area-header"><h2>Kalibrace</h2><p id="area-count"></p></div>
+    <div class="actions calibration-actions">
+      <button id="scale" title="Kalibrační úseky" aria-label="Kalibrační úseky"><svg><use href="#i-ruler"/></svg></button>
+      <button id="range-calibrate" title="Kalibrační body" aria-label="Kalibrační body"><svg><use href="#i-points"/></svg></button>
+      <button id="grid-toggle" title="Perspektivní mřížka" aria-label="Perspektivní mřížka" aria-pressed="false"><svg><use href="#i-grid"/></svg></button>
+      <button id="segment-review" title="Stav kalibračních úseků" aria-label="Stav kalibračních úseků" aria-haspopup="dialog" hidden><svg><use href="#i-help"/></svg></button>
+    </div>
+    <div id="grid-controls" hidden>
+      <div class="area-header"><h3>Mřížky</h3><span id="grid-count"></span></div>
+      <div id="grid-list"></div>
+      <label for="grid-reference">Aktivní rovina</label><select id="grid-reference"></select>
+      <label for="grid-edge">Prodloužená hrana nebo úsek</label><select id="grid-edge"></select>
+      <p id="grid-note"></p>
+      <div class="actions"><button id="grid-line-new" type="button" class="primary"><svg><use href="#i-points"/></svg>Úsek v rovině</button></div>
+      <section id="grid-line-editor" aria-label="Úsek v rovině" hidden>
+        <div class="switch" aria-label="Směr úseku">
+          <button type="button" data-grid-direction="free">Volně</button>
+          <button type="button" data-grid-direction="x">Směr X</button>
+          <button type="button" data-grid-direction="y">Směr Y</button>
+        </div>
+        <p id="grid-line-result" role="status"></p>
+        <div class="actions"><button id="grid-line-cancel" type="button">Zpět</button>
+          <button id="grid-line-save" type="button" class="primary">Uložit úsek</button></div>
+      </section>
+      <div id="grid-line-list"></div>
+    </div>
+    <p id="area-review-note" role="status"></p>
+    <div id="area-list"></div>
+    <section id="plane-object-result" aria-labelledby="object-center-title" hidden>
+      <h3 id="object-center-title"></h3>
+      <dl id="object-center-values">
+        <div><dt>Odhad z perspektivy</dt><dd id="object-perspective"></dd></div>
+        <div><dt id="object-manual-label">Ruční kalibrace</dt><dd id="object-manual-distance"></dd></div>
+      </dl>
+      <p id="object-center-note" role="status"></p>
+    </section>
+    <div class="actions area-review-actions">
+      <button id="areas-done" type="button" aria-label="Zpět k měření" title="Zpět k měření"><svg><use href="#i-check"/></svg></button>
+      <button id="area-add" type="button" class="primary">＋ Přidat předmět</button>
+    </div>
+    <button id="area-analyze" type="button" hidden>Spočítat hloubku</button>
+    <button id="scene-open" type="button" aria-haspopup="dialog">Profily scény</button>
+  </section>
+  <section id="scale-controls" class="sheet" hidden>
+    <h2 id="scale-title">Měřítko</h2>
+    <p id="scale-instruction">Označte dva konce známé délky na dobře viditelném povrchu blízko měřených bodů.</p>
+    <p id="scale-quality" role="status"></p>
+    <form id="range-form" hidden>
+      <label for="range-select">Kalibrační bod</label>
+      <div class="calibration-row">
+        <select id="range-select"></select>
+        <button id="range-remove" type="button">Odebrat bod</button>
+      </div>
+      <fieldset id="range-source">
+        <legend>Zdroj vzdálenosti</legend>
+        <label><input type="radio" name="range-source" value="measured"> Změřeno pásmem</label>
+        <label><input type="radio" name="range-source" value="estimated" checked> Odhad</label>
+      </fieldset>
+      <label id="range-known-label" for="range-known">Odhadnutá vzdálenost od kamery v cm</label>
+      <input id="range-known" inputmode="decimal" autocomplete="off" placeholder="např. 180">
+      <label class="range-switch" for="range-control"><input type="checkbox" id="range-control"> Použít jen ke kontrole</label>
+      <p id="range-draft-result" role="status"></p>
+      <label class="range-switch"><input type="checkbox" id="range-enabled" checked> Použít hloubkovou kalibraci</label>
+      <p id="range-curve-summary" role="status"></p>
+      <div id="range-points-list"></div>
+      <button id="range-scenes" type="button" aria-haspopup="dialog">Profily scény</button>
+      <div class="actions">
+        <button id="range-back" type="button">Zpět</button>
+        <button id="range-save" class="primary" type="submit" disabled>Uložit bod</button>
+      </div>
+    </form>
+    <form id="scale-form">
+      <section id="object-library" aria-label="Známé předměty">
+        <button id="object-open" type="button" aria-haspopup="dialog">
+          <span><strong id="object-current">Vybrat předmět</strong><small id="object-current-size"></small></span><span aria-hidden="true">⌄</span>
+        </button>
+        <div id="area-actions" class="switch" hidden>
+          <button type="button" id="object-detect" aria-pressed="false">Rozpoznat</button>
+          <button type="button" id="object-manual" aria-pressed="true">Ručně</button>
+        </div>
+        <div id="object-orient" hidden>
+          <span id="object-axis-width"></span><span id="object-axis-height"></span>
+          <button type="button" id="object-rotate">Prohodit</button>
+        </div>
+      </section>
+      <p id="area-message" role="status"></p>
+      <div id="snap-tools" hidden>
+          <div class="calibration-row">
+            <button type="button" id="snap-edge">Přichytit k hraně</button>
+            <button type="button" id="flip-surface" hidden>Změnit stranu povrchu</button>
+          </div>
+          <p id="snap-info" role="status"></p>
+          <div id="snap-review" class="calibration-row" hidden>
+            <button type="button" id="accept-snap" class="primary">Potvrdit přichycení</button>
+            <button type="button" id="reject-snap">Ponechat původní</button>
+          </div>
+        </div>
+      <div id="depth-dimension">
+        <label for="segment-select">Kalibrační úsek</label>
+        <div class="calibration-row">
+          <select id="segment-select"></select>
+          <button id="remove-segment" type="button" aria-label="Odebrat kalibrační úsek">Odebrat</button>
+        </div>
+        <div id="calibration-views" hidden>
+          <label for="calibration-view">Záběr pro označení stejných konců A a B</label>
+          <div class="calibration-row">
+            <select id="calibration-view">
+              <option value="0">První</option><option value="1">Druhý</option><option value="2">Třetí</option>
+            </select>
+            <button id="suggest-anchors" type="button">Navrhnout body</button>
+            <button id="skip-anchors" type="button">Zakryto</button>
+          </div>
+        </div>
+        <button id="segment-review-scale" type="button" aria-haspopup="dialog" hidden>Stav kalibračních úseků</button>
+        <label for="known">Známá délka v cm</label>
+        <input id="known" inputmode="decimal" autocomplete="off" placeholder="40">
+        <button id="object-save-length" type="button" hidden>Uložit rozměr do knihovny</button>
+      </div>
+      <div id="plane-dimensions" hidden>
+        <label for="plane-width">Šířka v cm<input id="plane-width" inputmode="decimal" autocomplete="off"></label>
+        <label for="plane-height">Výška v cm<input id="plane-height" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <section id="object-editor" hidden>
+        <label for="object-name">Název předmětu</label>
+        <input id="object-name" maxlength="80" autocomplete="off" placeholder="např. Dvířka pod dřezem">
+        <div class="calibration-row">
+          <button type="button" id="object-save">Uložit předmět</button>
+          <button type="button" id="object-delete" hidden>Odebrat z knihovny</button>
+        </div>
+      </section>
+      <p id="object-message" role="status"></p>
+      <div class="actions">
+        <button id="cancel-scale" type="button">Zpět</button>
+        <button id="apply-scale" class="primary" type="submit" disabled>Použít rozměr</button>
+      </div>
+    </form>
+  </section>
+  <footer>
+    <p id="status" role="status"></p>
+    <progress id="progress" aria-label="Analýza snímku" hidden></progress>
+    <button id="retry" hidden>Zkusit znovu</button>
+  </footer>
+</main>
+<dialog id="info">
+  <h2 id="dialog-title"></h2>
+  <div id="dialog-content"></div>
+  <section id="validation" hidden>
+    <label for="validation-cm">Nezávisle změřená vzdálenost v cm</label>
+    <input id="validation-cm" inputmode="decimal" autocomplete="off" placeholder="Nepovinné">
+    <p id="validation-hint"></p>
+    <div id="validation-result" aria-live="polite"></div>
+    <button id="validation-calibrate" type="button" hidden disabled>Použít ke kalibraci</button>
+  </section>
+  <form method="dialog"><button class="primary">Zavřít</button></form>
+</dialog>
+<dialog id="export-dialog" aria-labelledby="export-title">
+  <h2 id="export-title">Export diagnostiky</h2>
+  <p>ZIP obsahuje snímky této relace, body, nastavení, výsledky a prompt k analýze.</p>
+  <form id="export-form">
+    <label for="export-notes">Co fungovalo, co se nepovedlo nebo jaká je skutečná vzdálenost?</label>
+    <textarea id="export-notes" rows="4" maxlength="4000" placeholder="Nepovinná poznámka"></textarea>
+    <p id="export-status" role="status"></p>
+    <div class="actions">
+      <button id="close-export" type="button">Zavřít</button>
+      <button id="save-export" class="primary" type="submit"><svg><use href="#i-download"/></svg>Stáhnout ZIP</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="object-dialog" aria-labelledby="object-dialog-title">
+  <h2 id="object-dialog-title">Vybrat předmět</h2>
+  <input id="object-search" type="search" placeholder="Hledat předmět" aria-label="Hledat předmět">
+  <div id="object-list"></div>
+  <div class="actions">
+    <button id="object-custom" type="button">Vlastní rozměry</button>
+    <button id="object-new" type="button" class="primary">＋ Nový předmět</button>
+  </div>
+  <form method="dialog"><button>Zavřít</button></form>
+</dialog>
+<dialog id="segment-dialog" aria-labelledby="segment-dialog-title">
+  <h2 id="segment-dialog-title">Stav kalibračních úseků</h2>
+  <div id="segment-results"></div>
+  <form method="dialog"><button class="primary">Hotovo</button></form>
+</dialog>
+<dialog id="scene-dialog" aria-labelledby="scene-title">
+  <h2 id="scene-title">Profily scény</h2>
+  <p>Profil obnoví body a předměty při podobném záběru ze stejného místa.</p>
+  <div id="scene-list"></div>
+  <form id="scene-save-form">
+    <label for="scene-name">Název scény</label>
+    <input id="scene-name" type="text" required maxlength="60" placeholder="např. Kuchyň od dveří">
+    <label class="range-switch" for="scene-automatic"><input id="scene-automatic" type="checkbox"> Použít automaticky při shodě záběru</label>
+    <button id="scene-save" type="submit">Uložit aktuální profil</button>
+    <p id="scene-requirements"></p>
+  </form>
+  <p id="scene-status" role="status"></p>
+  <form method="dialog"><button class="primary">Hotovo</button></form>
+</dialog>
+</body>
+</html>

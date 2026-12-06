@@ -95,6 +95,13 @@
         <div id="scan-spectrum" aria-label="Spektrum vzdálenosti"><span>Dál</span><i><b id="scan-spectrum-mark" hidden></b></i><span>Blíž</span></div>
         <span id="scan-view-label"></span>
         <button type="button" class="icon" id="scan-reset-view" aria-label="Obnovit pohled"><svg aria-hidden="true"><use href="#i-reset-view"/></svg></button>
+        <div id="scan-refine-status" hidden>
+          <div>
+            <p id="scan-refine-message" role="status"></p>
+            <progress id="scan-refine-progress" max="3" aria-label="Průběh zpřesňování" hidden></progress>
+          </div>
+          <button type="button" id="scan-refine-stop" hidden>Zastavit</button>
+        </div>
         <p id="scan-pick-detail" role="status" hidden>Klepněte na část modelu k dosnímání.</p>
       </div>
       <div id="scan-dock" role="group" aria-label="Nástroje skenu">
@@ -159,6 +166,7 @@
             </div>
             <small id="scan-point-coordinates"></small>
           </div>
+          <button type="button" class="primary" id="scan-refine-saved" hidden>Zpřesnit ve 3 průchodech</button>
           <details id="scan-result-info"><summary>Informace o skenu</summary></details>
           <button type="button" id="scan-recover-saved" hidden>Znovu spojit uložené snímky</button>
           <button type="button" id="scan-new">Nový sken</button>

@@ -484,3 +484,21 @@ body:has(#scale-controls:not([hidden])) #scale-controls { padding-top: .55rem; }
 #scan-detail-active p, #scan-detail-status, #scan-result-info p { margin: .35rem 0; font-size: .85rem; }
 #scan-result-info summary { padding: .4rem 0; cursor: pointer; }
 #scan-result-info .scan-status-row { margin: .25rem 0; padding: .35rem .55rem; }
+
+#scan-refine-status {
+  position: absolute;
+  inset: auto .65rem .65rem;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .45rem .6rem;
+  background: #10251ff2;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  font-size: .82rem;
+}
+#scan-refine-status > div { flex: 1; min-width: 0; }
+#scan-refine-message { margin: 0; }
+#scan-refine-progress { width: 100%; height: .55rem; margin-block: .2rem; accent-color: var(--lime); }
+#scan-refine-stop { padding: .35rem .55rem; }
