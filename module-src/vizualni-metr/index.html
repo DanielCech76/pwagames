@@ -63,6 +63,15 @@
     <div id="depth-legend" hidden>
       <span id="depth-legend-near"></span><span class="depth-gradient"></span><span id="depth-legend-far"></span>
     </div>
+    <div id="range-image-points" hidden></div>
+    <div id="range-spectrum" role="group" aria-label="Spektrum původní hloubky" hidden>
+      <span class="spectrum-end spectrum-far">Dál</span>
+      <div class="spectrum-track" aria-hidden="true"></div>
+      <span class="spectrum-end spectrum-near">Blíž</span>
+      <div class="spectrum-columns" aria-hidden="true"><span>Auto</span><span>Zadáno</span><span>Po korekci</span></div>
+      <div id="spectrum-points"></div>
+      <small id="spectrum-overflow" hidden></small>
+    </div>
     <canvas id="loupe" width="100" height="100" aria-hidden="true" hidden></canvas>
     <div id="welcome">
       <svg><use href="#i-camera"/></svg>
@@ -169,8 +178,10 @@
       </fieldset>
       <label id="range-known-label" for="range-known">Odhadnutá vzdálenost od kamery v cm</label>
       <input id="range-known" inputmode="decimal" autocomplete="off" placeholder="např. 180">
+      <label class="range-switch" for="range-control"><input type="checkbox" id="range-control"> Použít jen ke kontrole</label>
       <p id="range-draft-result" role="status"></p>
       <label class="range-switch"><input type="checkbox" id="range-enabled" checked> Použít hloubkovou kalibraci</label>
+      <p id="range-curve-summary" role="status"></p>
       <div id="range-points-list"></div>
       <button id="range-scenes" type="button" aria-haspopup="dialog">Profily scény</button>
       <div class="actions">

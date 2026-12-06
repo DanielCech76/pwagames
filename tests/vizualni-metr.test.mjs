@@ -1,7 +1,7 @@
 import { fitAreas } from '../module-src/vizualni-metr/area-calibration.mjs';
 import { sceneSignature, matchScene, moveScenePoint } from '../module-src/vizualni-metr/scene-profiles.mjs';
 import { A4, readReferenceLibrary, storeReferenceObject } from '../module-src/vizualni-metr/reference-library.mjs';
-import { calibrateRanges, estimateWithRanges } from '../module-src/vizualni-metr/range-calibration.mjs';
+import { calibrateRangeCurve, calibrateRanges, estimateWithRangeCurve, estimateWithRanges } from '../module-src/vizualni-metr/range-calibration.mjs';
 import { snapEdge, snapRectangle } from '../module-src/vizualni-metr/edge-snap.mjs';
 import { edgeReferenceQuality, preferredSurfaceSide } from '../module-src/vizualni-metr/edge-depth.mjs';
 import { calibrateSegments, combineScales } from '../module-src/vizualni-metr/calibration.mjs';
@@ -529,4 +529,50 @@ test('draws free and axis-constrained segments in an oblique plane without chang
   assert.deepEqual(x.imagePoints[0], a);
   assert.notDeepEqual(x.imagePoints[1], b);
   assert.equal(projectPlaneSegment(plane, [a, a]), null);
+});
+
+
+test('camera range interpolates monotonically and excludes check points from both fits', () => {
+  const anchors = [
+    { point: 1.4, meters: 1.2 }, { point: 2.8, meters: 2.6 }, { point: 5, meters: 6.2 },
+    { point: 3.9, meters: 4.7, source: 'measured', control: true }
+  ];
+  const sample = point => ({ xyz: [0, 0, point] });
+  const shared = calibrateRanges(sample, anchors, 1);
+  const curve = calibrateRangeCurve(shared);
+  const estimate = value => estimateWithRangeCurve({ relative: value }, curve);
+  assert.equal(curve.points.length, 3);
+  assert.equal(shared.source, 'estimated');
+  assert.equal(shared.segments[3].accepted, false);
+  assert.equal(shared.factor, calibrateRanges(sample, anchors.slice(0, 3), 1).factor);
+  assert.equal(estimate(3.9).rangeOutside, false);
+  assert.ok(Math.abs(estimate(3.9).meters - 4.4) < 1e-10);
+  assert.equal(estimate(1.4).meters, 1.2);
+  assert.equal(estimate(5).meters, 6.2);
+  assert.equal(estimate(6).rangeOutside, true);
+  assert.ok(estimate(6).meters > 6.2);
+  assert.equal(estimate(.5).rangeOutside, true);
+  assert.ok(estimate(.5).meters > 0 && estimate(.5).meters < 1.2);
+  assert.equal(estimate(0), null);
+  const controlOnly = calibrateRanges(sample, anchors.slice(3), 1);
+  assert.equal(controlOnly.factor, null);
+  assert.equal(calibrateRangeCurve(controlOnly).issue, 'few-points');
+});
+
+test('curve requires depth separation and increasing meters, and prefers three measured points', () => {
+  const points = [
+    { point: 4, meters: 5, source: 'measured' },
+    { point: 1, meters: 1, source: 'measured' },
+    { point: 2, meters: 2.3, source: 'measured' },
+    { point: 2.01, meters: 3.5, source: 'estimated' }
+  ];
+  const sample = point => ({ xyz: [0, 0, point] });
+  const fit = references => calibrateRangeCurve(calibrateRanges(sample, references));
+  assert.deepEqual(fit(points).points.map(point => point.index), [1, 2, 0]);
+  assert.equal(fit(points).estimated, false);
+  assert.deepEqual(fit(points.map(point => ({ ...point, source: 'estimated' }))).conflict, [2, 3]);
+  const reversed = points.slice(0, 3);
+  reversed[0] = { ...reversed[0], meters: 1.5 };
+  assert.deepEqual(fit(reversed).conflict, [2, 0]);
+  assert.equal(fit(points.slice(0, 2)).issue, 'few-points');
 });

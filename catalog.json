@@ -236,7 +236,7 @@
     },
     {
       "id": "vizualni-metr",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "apiVersion": 1,
       "minCoreVersion": "2.1.2",
       "maxCoreMajor": 2,
@@ -249,9 +249,9 @@
         "Kamera (až po zapnutí)"
       ],
       "fullscreen": false,
-      "manifest": "modules/vizualni-metr/1.12.0/manifest.json",
-      "manifestSha256": "0e6adf23fabe9ae90a3bdfa599bd027aad5547f9bd22aa8e53b3762777810bf1",
-      "size": 266191
+      "manifest": "modules/vizualni-metr/1.13.0/manifest.json",
+      "manifestSha256": "8b6f33839eb3db0508757f40acf1bd89e878b1bca9415ed165f5d8cc7ccaca7f",
+      "size": 282193
     }
   ]
 }

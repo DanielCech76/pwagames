@@ -2,7 +2,7 @@ import { detectObjectArea, sampleArea } from './area-detect.mjs';
 import { compareArea, fitAreas } from './area-calibration.mjs';
 import { matchScene, moveScenePoint, readSceneProfiles, sceneSignature, SCENES_KEY } from './scene-profiles.mjs';
 import { A4, LIBRARY_KEY, readReferenceLibrary, storeReferenceObject } from './reference-library.mjs';
-import { calibrateRanges, estimateWithRanges } from './range-calibration.mjs';
+import { calibrateRangeCurve, calibrateRanges, estimateWithRangeCurve, estimateWithRanges } from './range-calibration.mjs';
 import { snapEdge, snapRectangle } from './edge-snap.mjs';
 import { edgeReferenceQuality, preferredSurfaceSide } from './edge-depth.mjs';
 import { calibrateSegments, calibratedEstimate } from './calibration.mjs';
@@ -58,8 +58,16 @@ let reviewingAreas = false;
 let fromAreaReview = false;
 let nextAreaNumber = 1;
 let appliedScene;
-const emptyRanges = [];
-const effectiveRanges = () => rangeReferences.length ? rangeReferences : appliedScene?.ranges ?? emptyRanges;
+let mergedRanges;
+function effectiveRanges() {
+  const profile = appliedScene?.ranges;
+  if (!profile?.length || rangeReferences.some(reference => !reference.control)) return rangeReferences;
+  if (rangeReferences.length === 0) return profile;
+  if (mergedRanges?.local !== rangeReferences || mergedRanges.profile !== profile) {
+    mergedRanges = { local: rangeReferences, profile, references: [...rangeReferences, ...profile] };
+  }
+  return mergedRanges.references;
+}
 const length = new Intl.NumberFormat('cs-CZ', { maximumSignificantDigits: 2 });
 const times = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 2 });
 const formatted = value => '≈ ' + length.format(value) + ' m';
@@ -94,6 +102,7 @@ let calibrationView = 0;
 let segmentFrames = [];
 let showDepth = false;
 let overlayCache;
+let spectrumCache;
 let calibrationCache;
 let areaCache;
 let comparisonCache = new WeakMap();
@@ -386,11 +395,10 @@ function rangeCalibrations() {
   const scale = calibrations();
   const ranges = effectiveRanges();
   if (!rangeCache || rangeCache.scale !== scale || rangeCache.references !== ranges) {
-    rangeCache = {
-      scale, references: ranges,
-      one: calibrateRanges(single && (point => depthPoint(single.views[0], point)), ranges, scale.one?.factor),
-      multi: calibrateRanges(series && (point => seriesPoint(series.views, point)), ranges, scale.multi?.factor)
-    };
+    const one = calibrateRanges(single && (point => depthPoint(single.views[0], point)), ranges, scale.one?.factor);
+    rangeCache = { scale, references: ranges, one,
+      curve: calibrateRangeCurve(rangeReferences.some(reference => !reference.control) ? one : null),
+      multi: calibrateRanges(series && (point => seriesPoint(series.views, point)), ranges, scale.multi?.factor) };
   }
   return rangeCache;
 }
@@ -402,7 +410,8 @@ function estimates(selected = points, mode = measureMode) {
   const fitted = rangeCalibrations();
   const automaticOne = single && calibratedEstimate(point => depthPoint(single.views[0], point), selected, one);
   const automaticMulti = series && calibratedEstimate(point => seriesPoint(series.views, point), selected, multi);
-  const correctedOne = estimateWithRanges(automaticOne, fitted.one);
+  const correctedOne = (mode === 'camera' ? estimateWithRangeCurve(automaticOne, fitted.curve) : null) ??
+    estimateWithRanges(automaticOne, fitted.one);
   const correctedMulti = estimateWithRanges(automaticMulti, fitted.multi);
   const local = single && localReferenceId && planeReferences.find(reference => reference.id === localReferenceId);
   let localEstimate;
@@ -430,7 +439,7 @@ function draftPlane() {
 
 function isCalibrationSegment(mode, values) {
   if (!frame) return false;
-  if (mode === 'camera') return values.length === 1 && effectiveRanges().some(reference =>
+  if (mode === 'camera') return values.length === 1 && effectiveRanges().some(reference => !reference.control &&
     Math.hypot((values[0].x - reference.point.x) * frame.width, (values[0].y - reference.point.y) * frame.height) <
       Math.max(frame.width, frame.height) * .015);
   if (mode === 'pair' && references.some(segment => repeatsReference(values, segment, frame.width, frame.height))) return true;
@@ -473,21 +482,22 @@ function sceneSize() {
 }
 
 function depthOverlay() {
-  if (!showDepth || !single || scaling || measureMode === 'plane') return null;
+  if (!single || reviewingAreas || !rangeEditing && (!showDepth || scaling || measureMode === 'plane')) return null;
+  const spectrum = rangeEditing || measureMode === 'camera' && effectiveRanges().length > 0;
   const { one, multi } = calibrations();
   const fitted = rangeCalibrations();
   const useRange = rangeEnabled && (fitted.one?.factor || fitted.multi?.factor);
   const seriesFactor = useRange ? fitted.multi?.factor : one?.object ? null : multi?.factor;
-  const depthView = seriesFactor ? series.views[0] : single.views[0];
-  const factor = seriesFactor ?? (useRange ? fitted.one?.factor : one?.factor);
-  if (overlayCache?.view === depthView && overlayCache.factor === factor) return overlayCache;
+  const depthView = !spectrum && seriesFactor ? series.views[0] : single.views[0];
+  const factor = spectrum ? undefined : seriesFactor ?? (useRange ? fitted.one?.factor : one?.factor);
+  if (overlayCache?.view === depthView && overlayCache.factor === factor && overlayCache.spectrum === spectrum) return overlayCache;
   const map = createDepthMap(depthView, factor);
   if (!map) return null;
   const image = document.createElement('canvas');
   image.width = map.width;
   image.height = map.height;
   image.getContext('2d').putImageData(new ImageData(map.pixels, map.width, map.height), 0, 0);
-  overlayCache = { ...map, view: depthView, factor, image };
+  overlayCache = { ...map, view: depthView, factor, spectrum, image };
   return overlayCache;
 }
 
@@ -496,7 +506,7 @@ const lengthLabel = meters => meters < 1 ? times.format(meters * 100) + ' cm' : 
 const areaFormat = new Intl.NumberFormat('cs-CZ', { maximumSignificantDigits: 3 });
 const areaLabel = value => areaFormat.format(value) + ' m²';
 
-function imageLabel([x, y], value, color, direction = [0, -1]) {
+function imageLabel([x, y], value, color, direction = [0, -1], translucent = false) {
   const width = stage.clientWidth, height = stage.clientHeight;
   if (x < 0 || y < 0 || x > width || y > height) return;
   ink.save();
@@ -509,7 +519,7 @@ function imageLabel([x, y], value, color, direction = [0, -1]) {
     if (labelBoxes.some(other => rect.left < other.right + 3 && rect.right > other.left - 3 &&
         rect.top < other.bottom + 3 && rect.bottom > other.top - 3)) continue;
     labelBoxes.push(rect);
-    ink.fillStyle = '#091d16f5';
+    ink.fillStyle = translucent ? '#091d1685' : '#091d16f5';
     ink.strokeStyle = color;
     ink.lineWidth = 1;
     ink.beginPath();
@@ -556,18 +566,141 @@ function paintMeasurements(active, accent) {
     const result = estimates(active);
     const meters = measureMode === 'plane' ? result.planar?.meters : resultChoice(result).best?.meters;
     if (meters != null) {
-      if (active.length === 1) imageLabel(imagePosition(active[0]), '≈ ' + lengthLabel(meters), accent);
+      if (active.length === 1) imageLabel(imagePosition(active[0]), '≈ ' + lengthLabel(meters), accent, [0, -1], measureMode === 'camera');
       else edgeLabels(active, [meters], accent, true);
     }
   }
 }
 
 function resultChoice({ one, multi, automaticOne, automaticMulti, correctedOne, correctedMulti }, calibration = calibrations()) {
-  const useSeries = Boolean(multi?.meters != null && (rangeEnabled && correctedMulti || !calibration.one?.object));
+  const useSeries = Boolean(!(rangeEnabled && correctedOne?.rangeCurve) && multi?.meters != null && (rangeEnabled && correctedMulti || !calibration.one?.object));
   const best = useSeries ? multi : one;
   const automatic = useSeries ? automaticMulti : automaticOne;
   const correction = useSeries ? correctedMulti : correctedOne;
   return { useSeries, best, automatic, applied: Boolean(rangeEnabled && correction && best === correction) };
+}
+
+const pointCaption = index => index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
+const spectrumMeters = value => value == null ? '—' : times.format(value) + ' m';
+
+function selectSpectrumPoint(index, point) {
+  if (rangeEditing) {
+    if (index >= rangeReferences.length || index === rangeIndex && anchors.length) return;
+    loadRange(index);
+  } else {
+    points.splice(0, points.length, { ...point });
+    anchorsChanged(true);
+  }
+  render();
+}
+
+function spectrumButton(tag, className) {
+  const item = document.createElement(tag);
+  item.className = className;
+  if (tag === 'button') item.type = 'button';
+  return item;
+}
+
+function positionSpectrumRows(entries, height) {
+  const spacing = 44;
+  const capacity = Math.max(1, Math.floor(height / spacing));
+  const ranked = entries.slice().sort((a, b) => Number(b.selected) - Number(a.selected) || a.y - b.y);
+  const visible = new Set(ranked.slice(0, capacity));
+  const rows = entries.filter(entry => visible.has(entry));
+  let floor = spacing / 2;
+  for (const [index, entry] of rows.entries()) {
+    entry.rowY = limit(entry.y, floor, Math.max(floor, height - (rows.length - index - .5) * spacing));
+    floor = entry.rowY + spacing;
+  }
+  return entries.length - rows.length;
+}
+
+function paintRangeSpectrum(overlay) {
+  const rail = $('range-spectrum'), photoPoints = $('range-image-points');
+  rail.hidden = photoPoints.hidden = !overlay?.spectrum;
+  if (rail.hidden) return [];
+  const fitted = rangeCalibrations();
+  const effective = effectiveRanges();
+  const model = fitted.one?.segments ?? [];
+  const height = $('range-spectrum').clientHeight;
+  const anchor = rangeEditing ? anchors[0] : null;
+  const entries = model.map(item => ({ ...item, point: effective[item.index].point, editable: item.index < rangeReferences.length }));
+  if (anchor) {
+    const sample = depthPoint(overlay.view, anchor);
+    const raw = sample ? Math.hypot(...sample.xyz) : null;
+    const automatic = calibrations().one?.factor;
+    const draft = { index: rangeIndex, point: anchor, raw, selected: true, editable: true,
+      automaticMeters: raw && automatic ? raw * automatic : null,
+      meters: metersFrom('range-known') || null, control: $('range-control').checked };
+    const position = entries.findIndex(item => item.editable && item.index === rangeIndex);
+    if (position < 0) entries.unshift(draft);
+    else entries[position] = draft;
+  }
+  const span = overlay.far - overlay.near;
+  for (const entry of entries) {
+    entry.selected ||= !rangeEditing && points[0] &&
+      Math.hypot(points[0].x - entry.point.x, points[0].y - entry.point.y) < .001;
+    entry.xy = imagePosition(entry.point);
+    if (!entry.raw) continue;
+    entry.y = span > 0 ? height * (1 - limit((entry.raw - overlay.near) / span, 0, 1)) : height / 2;
+    const relative = { relative: entry.raw };
+    entry.corrected = estimateWithRangeCurve(relative, fitted.curve) ?? estimateWithRanges(relative, fitted.one);
+  }
+  const positioned = entries.filter(entry => entry.y != null).sort((a, b) => a.y - b.y);
+  const overflow = positionSpectrumRows(positioned, height);
+  $('spectrum-overflow').hidden = !overflow;
+  $('spectrum-overflow').textContent = '+' + overflow + ' v nabídce bodů';
+
+  // Keep the keyboard focus and the button under the pointer during redraws and drag gestures.
+  const key = entries.map(entry => entry.index + (entry.editable ? 'e' : 'p')).join();
+  if (spectrumCache?.key !== key) {
+    const controls = entries.map(() => {
+      const row = spectrumButton('button', 'spectrum-row');
+      const badge = spectrumButton('span', 'spectrum-point');
+      const values = spectrumButton('span', 'spectrum-values');
+      const pin = spectrumButton('button', 'range-image-point');
+      const tick = spectrumButton('span', 'spectrum-mark');
+      const stem = spectrumButton('span', 'spectrum-stem');
+      const cells = Array.from({ length: 3 }, () => values.appendChild(document.createElement('span')));
+      row.append(badge, values);
+      return { row, badge, pin, tick, stem, cells };
+    });
+    $('spectrum-points').replaceChildren(...controls.flatMap(({ row, tick, stem }) => [stem, tick, row]));
+    photoPoints.replaceChildren(...controls.map(item => item.pin));
+    spectrumCache = { key, controls };
+  }
+  for (const [index, entry] of entries.entries()) {
+    const { row, badge, pin, tick, stem, cells } = spectrumCache.controls[index];
+    const label = entry.editable || !rangeReferences.length ? pointCaption(entry.index) : 'P' + pointCaption(entry.index - rangeReferences.length);
+    const values = [entry.automaticMeters, entry.meters, entry.corrected?.meters].map(spectrumMeters);
+    const name = (entry.control ? 'Kontrolní bod ' : 'Bod ') + label;
+    const selected = Boolean(entry.selected);
+    badge.textContent = pin.textContent = label;
+    cells.forEach((cell, index) => { cell.textContent = values[index]; });
+    row.setAttribute('aria-label', name + ', automaticky ' + values[0] + ', zadáno ' + values[1] + ', po korekci ' + values[2]);
+    pin.setAttribute('aria-label', name + ', po korekci ' + values[2]);
+    for (const button of [pin, row]) {
+      button.setAttribute('aria-pressed', String(selected));
+      button.dataset.control = String(entry.control);
+      button.onclick = () => selectSpectrumPoint(entry.index, entry.point);
+      button.disabled = rangeEditing && !entry.editable;
+    }
+    tick.hidden = entry.y == null;
+    tick.style.top = (entry.y ?? 0) + 'px';
+    row.hidden = entry.rowY == null;
+    row.style.top = (entry.rowY ?? 0) + 'px';
+    stem.hidden = row.hidden || Math.abs(entry.rowY - entry.y) < 2;
+    if (!stem.hidden) {
+      stem.style.top = Math.min(entry.y, entry.rowY) + 'px';
+      stem.style.height = Math.abs(entry.rowY - entry.y) + 'px';
+    }
+    const [x, y] = entry.xy;
+    pin.hidden = x < 12 || y < 12 || x > stage.clientWidth - 12 || y > stage.clientHeight - 12;
+    pin.style.left = x + 'px';
+    pin.style.top = y + 'px';
+    pin.classList.toggle('editing-pin', rangeEditing && selected);
+  }
+  return entries.filter((entry, index) => !spectrumCache.controls[index].pin.hidden);
 }
 
 function paint() {
@@ -588,8 +721,8 @@ function paint() {
   context.clearRect(0, 0, w, h);
   context.drawImage(displayedFrame(), box.x, box.y, box.width, box.height);
   const overlay = depthOverlay();
-  $('depth-legend').hidden = !overlay;
-  if (overlay) {
+  $('depth-legend').hidden = !overlay || overlay.spectrum;
+  if (overlay && showDepth) {
     context.globalAlpha = .72;
     context.drawImage(overlay.image, box.x, box.y, box.width, box.height);
     context.globalAlpha = 1;
@@ -598,6 +731,7 @@ function paint() {
   }
   ink.setTransform(dpr, 0, 0, dpr, 0, 0);
   ink.clearRect(0, 0, w, h);
+  const spectrumPoints = paintRangeSpectrum(overlay);
   const sceneRect = stage.getBoundingClientRect();
   labelBoxes = ['zoom-tools', 'dimension-toggle', 'depth-legend', 'depth-toggle'].filter(id => !$(id).hidden)
     .map(id => {
@@ -605,6 +739,21 @@ function paint() {
       return { left: rect.left - sceneRect.left, right: rect.right - sceneRect.left,
         top: rect.top - sceneRect.top, bottom: rect.bottom - sceneRect.top };
     });
+  for (const element of stage.querySelectorAll('#range-spectrum:not([hidden]) .spectrum-row, #range-spectrum:not([hidden]) .spectrum-columns, #range-spectrum:not([hidden]) .spectrum-track, #range-image-points:not([hidden]) button:not([hidden])')) {
+    const rect = element.getBoundingClientRect();
+    labelBoxes.push({ left: rect.left - sceneRect.left, right: rect.right - sceneRect.left,
+      top: rect.top - sceneRect.top, bottom: rect.bottom - sceneRect.top });
+  }
+  for (const point of spectrumPoints) {
+    if (point.corrected && showDimensions && (rangeEditing || rangeEnabled)) {
+      const color = point.selected ? '#dbffe9' : '#f3fff8';
+      for (const direction of [[0, -1.5], [0, 1.5], [2, 0], [-2, 0]]) {
+        const previous = labelBoxes.length;
+        imageLabel(point.xy, '≈ ' + lengthLabel(point.corrected.meters), color, direction, true);
+        if (previous !== labelBoxes.length) break;
+      }
+    }
+  }
   if (reviewingAreas) {
     if (gridVisible) {
       for (const reference of planeReferences.filter(item => gridSettings.get(item.id)?.visible)) paintGrid(reference);
@@ -654,7 +803,7 @@ function paint() {
     ink.stroke();
   }
   if (scaling && !rangeEditing && calibrationView === 0) paintEdgeProposal(plotted);
-  for (const [i, [x, y]] of plotted.entries()) {
+  for (const [i, [x, y]] of (rangeEditing && spectrumPoints.some(point => point.selected) ? [] : plotted).entries()) {
     ink.fillStyle = accent;
     ink.strokeStyle = '#09140e';
     ink.beginPath();
@@ -674,7 +823,9 @@ function paint() {
       ink.fillText(scaling && measureMode === 'plane' || surfaceActive() ? String(i + 1) : i === 0 ? 'A' : 'B', labelX, labelY);
     }
   }
-  paintMeasurements(active.length ? active : snapProposal?.points ?? [], accent);
+  if (!(measureMode === 'camera' && rangeEnabled && spectrumPoints.some(point => point.selected && point.corrected))) {
+    paintMeasurements(active.length ? active : snapProposal?.points ?? [], accent);
+  }
 }
 
 function render() {
@@ -710,9 +861,9 @@ function render() {
   $('surface-selection').hidden = !planarMode || planeTool !== 'area' || selectedVertex < 0;
   $('segment-review').hidden = !references.length;
   if (planarMode && measuring) renderPlaneTools();
-  $('depth-toggle').hidden = !measuring || scaling || reviewingAreas || planarMode || !single;
+  $('depth-toggle').hidden = !measuring || reviewingAreas || !rangeEditing && (scaling || planarMode) || !single;
   $('depth-toggle').setAttribute('aria-pressed', String(showDepth));
-  if (!measuring) $('depth-legend').hidden = true;
+  if (!measuring) $('depth-legend').hidden = $('range-spectrum').hidden = $('range-image-points').hidden = true;
   $('retry').hidden = !failed || planarMode;
   $('shots').hidden = captureMode !== 'series';
   $('frame-count').hidden = video.hidden || captureMode !== 'series';
@@ -796,7 +947,7 @@ function render() {
     $('distance').textContent = best?.meters != null ? formatted(best.meters) : '—';
     $('method').textContent = best?.meters != null ?
       best.localReferenceId ? 'Lokální odhad z referenční roviny' :
-      (useSeries ? 'Série' : 'Jeden snímek') + (applied ? rangeMethod :
+      (useSeries ? 'Série' : 'Jeden snímek') + (best.rangeCurve ? ' · korekce podle křivky' : applied ? rangeMethod :
         !useSeries && calibration.one?.object ? ' · ' + (areaCalibration().used > 1 ? 'více známých předmětů' : 'známý předmět') : ' · známý rozměr') :
       best?.scaleIssue === 'disagreement' ? 'Kalibrační úseky se neshodují.' :
       best?.scaleIssue ? 'Zkontrolujte měřítko. Kalibrační body jsou nespolehlivé.' :
@@ -805,7 +956,9 @@ function render() {
       measureMode === 'pair' && points.length < 2 ? 'Označte druhý bod.' :
       failed && !single ? 'Vzdálenost nelze určit.' : 'Čekám na hloubku vybraného místa.';
     const notes = [];
-    if (applied && best.rangeUncertain) {
+    if (best?.rangeOutside) notes.push('Mimo ověřený rozsah kalibračních bodů.');
+    if (best?.rangeCurve && best.rangeUncertain) notes.push('Kalibrační bod leží u hloubkové hrany.');
+    if (applied && best.rangeUncertain && !best.rangeCurve) {
       const fit = rangeFit;
       notes.push(fit.segments.filter(item => item.accepted).length === 1 ?
         'Vyšší nejistota: kalibrace vychází z jediného bodu.' :
@@ -1076,8 +1229,8 @@ $('export-form').onsubmit = async event => {
     depthMap: { shown: showDepth },
     rangeCalibration: { enabled: rangeEnabled, references: rangeReferences,
       effectiveReferences: effectiveRanges(), profileName: appliedScene?.name ?? null,
-      single: rangeCalibrations().one, series: rangeCalibrations().multi,
-      draft: rangeEditing ? { point: anchors[0] ?? null, inputCentimeters: $('range-known').value, source: rangeSource() } : null },
+      curve: rangeCalibrations().curve, single: rangeCalibrations().one, series: rangeCalibrations().multi,
+      draft: rangeEditing ? { point: anchors[0] ?? null, inputCentimeters: $('range-known').value, source: rangeSource(), control: $('range-control').checked } : null },
     gridSegments: gridLines.map(line => ({ ...line, projection: gridLineProjection(line) })),
     gridSegmentDraft: gridDraft ? { ...gridDraft, projection: gridLineProjection(gridDraft) } : null,
     scaleDraft: scaling && !rangeEditing && measureMode !== 'plane' ? {
@@ -1486,21 +1639,23 @@ function renderRangeEditor() {
   $('range-save').textContent = promoteRange ? 'Použít ke kalibraci' : 'Uložit bod';
   const menu = $('range-select');
   menu.replaceChildren(...rangeReferences.map((item, i) =>
-    new Option('Bod ' + (i + 1) + ' · ' + times.format(item.meters * 100) + ' cm · ' +
+    new Option('Bod ' + pointCaption(i) + ' · ' + times.format(item.meters * 100) + ' cm · ' +
+      (item.control ? 'kontrola · ' : '') +
       (item.source === 'measured' ? 'pásmo' : 'odhad'), i)),
     new Option('Přidat nový bod', rangeReferences.length));
   menu.value = String(rangeIndex);
   $('range-remove').disabled = rangeIndex >= rangeReferences.length;
   $('range-enabled').checked = rangeEnabled;
   const { one } = calibrations();
-  const fitted = rangeCalibrations().one;
+  const { one: fitted, curve } = rangeCalibrations();
   const point = anchors[0];
   const sample = point && single ? depthPoint(single.views[0], point) : null;
   const estimate = sample ? Math.hypot(...sample.xyz) : null;
   const input = metersFrom('range-known');
   $('range-save').disabled = !(estimate > 0) || !(input > 0) || !Number.isFinite(input);
   const automatic = estimate && one?.factor ? estimate * one.factor : null;
-  const adjusted = estimate && fitted?.factor ? estimate * fitted.factor : null;
+  const adjusted = (estimateWithRangeCurve({ relative: estimate }, curve) ??
+    estimateWithRanges(estimate ? { relative: estimate } : null, fitted))?.meters;
   const message = [];
   if (!point) message.push('Klepněte na bod ve snímku.');
   else if (!estimate) message.push('V tomto bodě chybí odhad hloubky.');
@@ -1514,25 +1669,40 @@ function renderRangeEditor() {
     if (sample.edge) message.push('Bod je blízko hloubkové hrany.');
   }
   $('range-draft-result').textContent = message.join(' ');
-  const list = $('range-points-list');
-  const rows = fitted?.segments.map(item => {
-    const row = document.createElement('p');
-    const before = item.automaticMeters != null ? formatted(item.automaticMeters) : 'bez měřítka';
-    const after = item.calibratedMeters != null ? formatted(item.calibratedMeters) : 'bez výsledku';
-    row.textContent = 'Bod ' + (item.index + 1) + (item.source === 'measured' ? ' · pásmo ' : ' · odhad ') + times.format(item.meters * 100) +
-      ' cm · automaticky ' + before + ' · po kalibraci ' + after +
-      (item.accepted ? ' · odchylka ' + (item.deviation > 0 ? '+' : '') + times.format(item.deviation * 100) + '%' +
-        (item.highDeviation ? ' · vyšší nejistota' : '') :
-        item.issue === 'measured-priority' ? ' · přednost mají hodnoty z pásma' :
-          item.issue === 'depth' ? ' · chybí hloubka' : ' · neplatná vzdálenost');
-    return row;
-  }) ?? [];
-  if (fitted?.factor && fitted.uncertain) {
-    const row = document.createElement('p');
-    row.textContent = 'Ruční kalibrace má vyšší nejistotu. Odchylky jsou uvedené u jednotlivých bodů.';
-    rows.unshift(row);
+  const summary = $('range-curve-summary');
+  if (curve.points.length) {
+    summary.textContent = 'Křivka: ' + curve.points.length + ' bodů · ' +
+      lengthLabel(curve.points[0].meters) + ' až ' + lengthLabel(curve.points.at(-1).meters) +
+      (curve.estimated ? ' · obsahuje odhady.' : ' · podle pásma.');
+    if (curve.uncertain) summary.textContent += ' Některé body leží u hloubkové hrany.';
+  } else if (curve.issue === 'conflict') {
+    summary.textContent = 'Body ' + curve.conflict.map(pointCaption).join(' a ') +
+      ' mají příliš podobnou hloubku nebo obrácené pořadí. Do opravy počítám se společným násobkem.';
+  } else {
+    summary.textContent = 'Pro korekci po úsecích uložte alespoň tři kalibrační body v různých vzdálenostech.';
   }
-  list.replaceChildren(...rows);
+  if (!rangeEnabled) summary.textContent += ' Hodnoty po korekci jsou náhled.';
+  const rows = (fitted?.segments ?? []).slice(0, rangeReferences.length).map(item => {
+    const row = document.createElement('p');
+    const corrected = estimateWithRangeCurve({ relative: item.raw }, curve);
+    const after = corrected?.meters ?? item.calibratedMeters;
+    const label = 'Bod ' + pointCaption(item.index);
+    const baseline = item.automaticMeters > 0 && after != null ? ' · koeficient ×' + times.format(after / item.automaticMeters) : '';
+    if (item.raw == null) row.textContent = label + ' · chybí hloubka.';
+    else if (item.control && after != null) {
+      const error = value => lengthLabel(Math.abs(value - item.meters));
+      row.textContent = label + ' · kontrola · odchylka ' + error(after) + ' po korekci' +
+        (item.automaticMeters != null ? ' · ' + error(item.automaticMeters) + ' automaticky' : '') +
+        (corrected && item.calibratedMeters != null ? ' · ' + error(item.calibratedMeters) + ' se společným násobkem' : '') +
+        (corrected?.rangeOutside ? ' · mimo ověřený rozsah' : '') + baseline;
+    } else {
+      row.textContent = label + ' · ' + (item.control ? 'kontrola' : item.source === 'measured' ? 'pásmo' : 'odhad') +
+        (after != null ? ' · po korekci ' + lengthLabel(after) : '') + baseline +
+        (corrected?.rangeOutside ? ' · mimo ověřený rozsah' : '') + (item.edge ? ' · hloubková hrana' : '');
+    }
+    return row;
+  });
+  $('range-points-list').replaceChildren(...rows);
 }
 
 function loadRange(index, point = null) {
@@ -1543,6 +1713,7 @@ function loadRange(index, point = null) {
   anchors = initial ? [{ ...initial }] : [];
   $('range-source').querySelector(saved?.source === 'measured' ? '[value="measured"]' : '[value="estimated"]').checked = true;
   $('range-known').value = saved ? String(saved.meters * 100).replace('.', ',') : '';
+  $('range-control').checked = saved?.control === true;
 }
 
 $('range-calibrate').onclick = () => {
@@ -1556,8 +1727,13 @@ $('range-select').onchange = event => {
   loadRange(Number(event.target.value));
   render();
 };
-$('range-known').oninput = renderRangeEditor;
-$('range-source').onchange = renderRangeEditor;
+function updateRangeDraft() {
+  renderRangeEditor();
+  paint();
+}
+$('range-known').oninput = updateRangeDraft;
+$('range-source').onchange = updateRangeDraft;
+$('range-control').onchange = updateRangeDraft;
 $('range-enabled').onchange = event => {
   rangeEnabled = event.target.checked;
   render();
@@ -1587,8 +1763,8 @@ $('range-form').onsubmit = event => {
   }
   const source = rangeSource();
   rangeReferences = rangeReferences.toSpliced(rangeIndex, rangeIndex < rangeReferences.length ? 1 : 0,
-    { point: { ...point }, meters, source });
-  if (promoteRange) {
+    { point: { ...point }, meters, source, control: $('range-control').checked });
+  if (promoteRange && !$('range-control').checked) {
     rangeEnabled = true;
     validation.camera = null;
   }
@@ -2485,7 +2661,7 @@ function frameSignature() {
 
 function sceneInputs() {
   const fit = calibrateRanges(single && (point => depthPoint(single.views[0], point)), rangeReferences);
-  const ranges = rangeEnabled && fit && !fit.uncertain ? rangeReferences : [];
+  const ranges = rangeEnabled && fit && !fit.uncertain ? rangeReferences.filter(reference => !reference.control) : [];
   const usable = areaCalibration().areas.filter(area => area.accepted).map(area => area.id);
   const areas = planeReferences.filter(area => usable.includes(area.id));
   return { ranges, areas, eligible: ranges.length >= 2 || areas.length >= 2 };
