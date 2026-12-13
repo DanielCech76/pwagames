@@ -1,0 +1,198 @@
+{
+  "format": 1,
+  "id": "letadlo",
+  "version": "1.6.0",
+  "apiVersion": 1,
+  "minCoreVersion": "2.1.1",
+  "maxCoreMajor": 2,
+  "dataSchema": 1,
+  "name": "Letadlo",
+  "description": "Najdi let podle čísla nebo letišť, porovnej skutečné stopy, stáhni mapu a sleduj západ i východ Slunce z okénka.",
+  "icon": "✈",
+  "theme": "blue",
+  "permissions": [
+    "Poloha až po spuštění živého letu",
+    "Místní nastavení",
+    "Stažení detailní mapy a reliéfu na pokyn",
+    "Hledání v ADSBDB a adsb.aero na pokyn"
+  ],
+  "fullscreen": false,
+  "entry": "index.html",
+  "files": [
+    {
+      "path": "airports.js",
+      "size": 288737,
+      "sha256": "01fcdf7448cd8fb5127fe419c6af3327016727bc164862e9593f88b3f2e8ed1d"
+    },
+    {
+      "path": "app.js",
+      "size": 50211,
+      "sha256": "36edd9f0a366b49fb69045ea856b66379918db847d1605713e8ee2d19fdd5dc2"
+    },
+    {
+      "path": "atmosphere.js",
+      "size": 4708,
+      "sha256": "4a12bbe9aa0627accbab9a2d70214e244b593a5a685b55fd7969022f42a92f9a"
+    },
+    {
+      "path": "bridge.js",
+      "size": 1994,
+      "sha256": "274714f9194d58b1c8f24f5d0357981e316ba77242bf47ad9063fd8163aae433"
+    },
+    {
+      "path": "cities.js",
+      "size": 28177,
+      "sha256": "fa18224d55e015b39ee4ac59c1c169b091db61df1af1aa736004858050a1b793"
+    },
+    {
+      "path": "data-worker.js",
+      "size": 6917,
+      "sha256": "4384f6a4557e1d9ee152614070bb8609bdefd0fdd3cf3d24fdea648975f40dd3"
+    },
+    {
+      "path": "detail-geo.js",
+      "size": 4806,
+      "sha256": "e987792b360dea7989d6d0d2fc4dc3ba78b117f087724aa7b92c1fe8e9b7b17f"
+    },
+    {
+      "path": "detail-renderer.js",
+      "size": 10806,
+      "sha256": "0dc50cf0b47b08d5a5289cab87b53db54b7da2ce07fbb2ed8428959be07e42eb"
+    },
+    {
+      "path": "engine.js",
+      "size": 2889,
+      "sha256": "9fa0984c525c1e453be62c323fefb9e84cf880acc64d03cfdb5ee826444fd951"
+    },
+    {
+      "path": "flight-search.js",
+      "size": 7332,
+      "sha256": "8a7a9500fb4fb6ecaca1cdb6cae28c8a192e712e5724a288d796a0e12f4f25d8"
+    },
+    {
+      "path": "history-data.js",
+      "size": 94041,
+      "sha256": "db213ac55250ead5699e18f854ebd0a7551bd7762f25ce7589d3ee2c6297dd8e"
+    },
+    {
+      "path": "history.js",
+      "size": 6099,
+      "sha256": "7579ae04119a9d656e781b316525c44876a038610ea95ac7505e2f99c179270f"
+    },
+    {
+      "path": "index.html",
+      "size": 20739,
+      "sha256": "464e81a57134f98cf06854caf3da9cb59efd847b8cc2893feb355862c75bfe05"
+    },
+    {
+      "path": "light-data.js",
+      "size": 3261,
+      "sha256": "3b1281e90a6bb2817abdeae0742cf12ee04da7b558dba2e675052c1d4c5a9186"
+    },
+    {
+      "path": "light-layers.js",
+      "size": 305,
+      "sha256": "198b2e8e4d9ac38f015b8ef1d5a11e94e1ae94f5872852e734dad8eb418c1ab9"
+    },
+    {
+      "path": "offline.js",
+      "size": 3013,
+      "sha256": "65efe11552d8296641e7ea45f935495422d969875edc5935df2a0d8bd8190cc6"
+    },
+    {
+      "path": "planner.css",
+      "size": 7769,
+      "sha256": "9377022b2062cbdf7cf4c5da0859176302b9f18600b94a9ecdcd30a46e341f0a"
+    },
+    {
+      "path": "planner.js",
+      "size": 16052,
+      "sha256": "db7a36478e3e3b8867b63ef4318ad4b76e3fa1d968efc6515a52770e8e53213d"
+    },
+    {
+      "path": "planning-land.js",
+      "size": 449843,
+      "sha256": "df770f6f00c772224535f0d1edb46cec0f1e2ebc644e3c210bed6509079e5ae3"
+    },
+    {
+      "path": "planning-map.js",
+      "size": 6080,
+      "sha256": "a901735af232e647acdafd8190d9dd8e6cec3d4020bda28f0fb75d7126d2af80"
+    },
+    {
+      "path": "sky.css",
+      "size": 6103,
+      "sha256": "a5449731410fdc2dddabe4e352cbbf2c4eb4766f20f4032d35b43ea96ea432d2"
+    },
+    {
+      "path": "style.css",
+      "size": 12836,
+      "sha256": "bf9a30e2cc46856ac1b073139b4ff9f649af2dd866371a7f22162292ad0c21bd"
+    },
+    {
+      "path": "sun.js",
+      "size": 1792,
+      "sha256": "7b0a57a0b26e38158591b8e0e1fd13bf497bcb0438a11916274b4ef5c7463894"
+    },
+    {
+      "path": "tile-paint.js",
+      "size": 3100,
+      "sha256": "6001a4ff4b70374e12e175bb2f2bfc68b0d07ef07fe6045aa05092ddcfb769ed"
+    },
+    {
+      "path": "tracks.js",
+      "size": 6004,
+      "sha256": "2afe80f3fcfb64e52acfa929afcffafa220cd666dc8d1c2d9d6e614ce2badeff"
+    },
+    {
+      "path": "vendor/LICENSE-airports.txt",
+      "size": 1071,
+      "sha256": "ec9024e678726019b188984ba01b8e22cad5f5d5de7d75d7912bfb783ddd7b73"
+    },
+    {
+      "path": "vendor/LICENSE-bootstrap-icons.txt",
+      "size": 1093,
+      "sha256": "0fb3e11bd57e896c5a512afd64864d28a37de45d19835016c87ca1ad19ead969"
+    },
+    {
+      "path": "vendor/LICENSE-fflate.txt",
+      "size": 1069,
+      "sha256": "0a1df3a083d0c010560aa342e87959c8c1070e6fd54545741f083f22d0c8b551"
+    },
+    {
+      "path": "vendor/LICENSE-pbf.txt",
+      "size": 1467,
+      "sha256": "fdf1d5279107d760c7df8c6edab1faab2b72ba17528273a8b417b08f1e12ebbe"
+    },
+    {
+      "path": "vendor/LICENSE-pmtiles.txt",
+      "size": 1713,
+      "sha256": "0371c38f338835f7fc13ed71176f3d92144e22c8b736a31cced57adbbeb647b3"
+    },
+    {
+      "path": "vendor/LICENSE-point-geometry.txt",
+      "size": 725,
+      "sha256": "0c0ede0036a425ff8b2d49341ea9aa8eccbeeae1ac4eb59874c9dd8bcf5186d3"
+    },
+    {
+      "path": "vendor/LICENSE-three.txt",
+      "size": 1081,
+      "sha256": "4c40a1ef62450b857c3b2aaf294936304cd552d965fbcd9d32d4c5bcf4ba4454"
+    },
+    {
+      "path": "vendor/LICENSE-vector-tile.txt",
+      "size": 1500,
+      "sha256": "5b09a507df6f21d6c2112c46dcaf2927b9dbd8b580a08b542d8ec2f9191d783d"
+    },
+    {
+      "path": "vendor/maps.js",
+      "size": 28968,
+      "sha256": "45e44cd380d7248f5722cfdcd33a1d5635bb5d6d8827840b5154dff82b686f7c"
+    },
+    {
+      "path": "vendor/three.module.js",
+      "size": 691648,
+      "sha256": "08fd7545d13d2c7fb65ab691530a802dafefd638596501854f267d0fb13c39e7"
+    }
+  ]
+}

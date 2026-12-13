@@ -115,24 +115,25 @@
     },
     {
       "id": "letadlo",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "apiVersion": 1,
       "minCoreVersion": "2.1.1",
       "maxCoreMajor": 2,
       "dataSchema": 1,
       "name": "Letadlo",
-      "description": "Výběr letu podle čísla, odhad z historických tras, porovnání stop, simulace a offline mapa pro zvolenou stranu letadla.",
+      "description": "Najdi let podle čísla nebo letišť, porovnej skutečné stopy, stáhni mapu a sleduj západ i východ Slunce z okénka.",
       "icon": "✈",
       "theme": "blue",
       "permissions": [
         "Poloha až po spuštění živého letu",
         "Místní nastavení",
-        "Stažení detailní mapy a reliéfu na pokyn"
+        "Stažení detailní mapy a reliéfu na pokyn",
+        "Hledání v ADSBDB a adsb.aero na pokyn"
       ],
       "fullscreen": false,
-      "manifest": "modules/letadlo/1.5.0/manifest.json",
-      "manifestSha256": "1f079f30eb2be4bb137f25a792f14d70de712325ea152b3468563997f8f3086e",
-      "size": 1067621
+      "manifest": "modules/letadlo/1.6.0/manifest.json",
+      "manifestSha256": "4c89b9533b155011e1083def817962483c5850ec83660d515a0bb08756b7ba43",
+      "size": 1773949
     },
     {
       "id": "phone-lab",

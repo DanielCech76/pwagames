@@ -1,3 +1,4 @@
+import cities from './cities.js';
 import land from './planning-land.js';
 import {merc,lonlat} from './detail-geo.js';
 
@@ -10,7 +11,14 @@ const labels=[
   ['Palermo',13.36,38.12],['Catania',15.09,37.51],['Bratislava',17.11,48.14],['Valletta',14.51,35.9],
   ['Győr',17.64,47.69],['Nitra',18.09,48.31],['Gozo',14.24,36.04],['Pozzallo',14.85,36.73]
 ];
-const polygons=land.map(ring=>ring.map(([lon,lat])=>merc(lon,lat)));
+// Avoid duplicates with the hand translated place names on the original routes.
+const extra=cities.filter(([,lon,lat])=>!labels.some(([,x,y])=>Math.abs(x-lon)<.12&&Math.abs(y-lat)<.12));
+labels.push(...extra);
+const polygons=land.map(ring=>{
+  const points=ring.map(([lon,lat])=>merc(lon,lat));
+  const x=points.map(p=>p[0]),y=points.map(p=>p[1]);
+  return {points,left:Math.min(...x),right:Math.max(...x),top:Math.min(...y),bottom:Math.max(...y)};
+});
 
 export function drawPlan(canvas,track,{mode='estimate',focus='all',plan,selected=-1,nearKm=30}={}) {
   const {width:w,height:h}=canvas.getBoundingClientRect();
@@ -40,7 +48,8 @@ export function drawPlan(canvas,track,{mode='estimate',focus='all',plan,selected
   ctx.fillStyle=sea;ctx.fillRect(0,0,w,h);
   ctx.lineJoin=ctx.lineCap='round';
   ctx.strokeStyle='#628199';ctx.lineWidth=.75;ctx.fillStyle='#19354e';
-  for(const polygon of polygons) {
+  for(const {points:polygon,left,right,top,bottom} of polygons) {
+    if(left>cx+w/(2*scale)||right<cx-w/(2*scale)||top>cy+h/(2*scale)||bottom<cy-(h/2+14)/scale)continue;
     ctx.beginPath();
     for(const point of polygon)ctx.lineTo(...screen(point));
     ctx.closePath();ctx.fill();ctx.stroke();
@@ -99,6 +108,7 @@ export function drawPlan(canvas,track,{mode='estimate',focus='all',plan,selected
     ctx.font=major?'800 16px system-ui':'500 12px system-ui';
     const width=ctx.measureText(name).width;
     let left=x>w/2?x-10-width:x+10;
+    if(!major&&occupied.length>Math.min(30,w*h/8200))return;
     if(!major) {
       if(y<56||y>h-32)return;
       const blocked=l=>samples.some(([u,v])=>Math.abs(v-y)<10&&u>l-6&&u<l+width+6);

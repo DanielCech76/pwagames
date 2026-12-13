@@ -53,7 +53,7 @@ export function historyEntry(track, query, date, airports, now=today()) {
   const legs=(track.legs || [track]).filter(({points:p})=>km(a,p[0])<limit && km(b,p.at(-1))<limit);
   if (legs.length!==1) throw Error(legs.length?'Soubor má více vhodných úseků. Vyber soubor jediného letu.':'Stopa neodpovídá letištím a směru '+from+' → '+to+'.');
   const leg=legs[0];
-  if (leg.timed && new Date(leg.points[0].time*1000).toLocaleDateString('sv-SE',{timeZone:'Europe/Prague'})!==date)
+  if (leg.timed && new Date(leg.points[0].time*1000).toLocaleDateString('sv-SE',{timeZone:a.zone||'Europe/Prague'})!==date)
     throw Error('Datum záznamu nesouhlasí s vybraným dnem odletu.');
   if (leg.distance>km(a,b)*1.8+100 || leg.points.length<3)
     throw Error('Záznam je příliš odchýlený nebo má málo bodů.');
@@ -61,7 +61,7 @@ export function historyEntry(track, query, date, airports, now=today()) {
   const path=[];
   let last;
   for (const [i,p] of leg.points.entries()) {
-    if (p.lat<32 || p.lat>55.7 || p.lon<0 || p.lon>33.75) throw Error('Trasa vede mimo dostupnou základní mapu.');
+    if (Math.abs(p.lat)>84 || (i && Math.abs(leg.points[i-1].lon-p.lon)>180)) throw Error('Tato stopa překračuje pokrytí mapy nebo datovou hranici.');
     if (i) {
       const prev=leg.points[i-1], length=km(prev,p);
       if (length>Math.max(150,leg.distance*.25)) throw Error('Záznam má příliš velkou mezeru.');

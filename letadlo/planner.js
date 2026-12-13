@@ -1,6 +1,7 @@
-import {routes, sameRoute, lookup, estimate, flightId, validId, historyEntry, displayDate, today} from './history.js';
+import {sameRoute,lookup,estimate,flightId,historyEntry,displayDate,today} from './history.js';
+import {examples,suggestions,resolveNumber,searchArchive,selectFlights,utcFromLocal,directEstimate} from './flight-search.js';
 import {importTrack} from './tracks.js';
-import {drawPlan, colors} from './planning-map.js';
+import {drawPlan,colors} from './planning-map.js';
 
 const $=id=>document.getElementById(id);
 const button=(name,action)=>{
@@ -10,97 +11,169 @@ const button=(name,action)=>{
 const distance=track=>Math.round(track.distance).toLocaleString('cs-CZ')+' km';
 const title={form:'Příprava letu',estimate:'Odhadovaná trasa',compare:'Porovnat stopy',offline:'Mapa offline'};
 
-export function setupPlanner({airports, getTrack, historyURL, getSettings, makePlan, apply}) {
-  const dialog=$('planner'), form=$('planForm'), next=$('planNext'), error=$('planError');
-  let imports=[], matches=[], track, screen='form', selected=-1, focus='all', plan, generation=0, busy=false;
-  const customCache=()=>caches.open('letadlo-tracks-v1');
+export function setupPlanner({airports,getTrack,historyURL,getSettings,makePlan,apply,currentPair}){
+  const dialog=$('planner'),form=$('planForm'),next=$('planNext'),error=$('planError');
+  let imports=[],matches=[],track,screen='form',selected=-1,focus='all',plan,generation=0,busy=false;
+  let mode='number',request,route,online=[];
+  const cache=()=>caches.open('letadlo-tracks-v1');
+  const archiveURL=new URL('search-results-v1',historyURL);
   const airport=id=>airports.find(a=>a.id===id);
-  const number=()=>flightId($('flightNumber').value);
-  const query=()=>({number:number(),date:$('flightDate').value,from:$('historyFrom').value,to:$('historyTo').value});
   const chosen=()=>matches.filter((r,i)=>$('flightList').children[i].querySelector('input').checked);
-  const message=e=>{error.textContent=e?.message||String(e)};
-  const available=()=>[...routes,...imports].filter((r,i,rows)=>rows.findIndex(x=>sameRoute(x,r))===i);
-  for (const id of ['historyFrom','historyTo']) for(const a of airports)
-    $(id).add(new Option(a.id+' · '+a.name,a.id));
-
-  async function save(rows) {
-    const cache=await customCache();
-    await cache.put(historyURL,new Response(JSON.stringify(rows)));
-    imports=rows;
+  const number=()=>mode==='number'?flightId($('flightNumber').value):'';
+  const query=()=>({number:number(),from:$('historyFrom').value.trim().toUpperCase(),to:$('historyTo').value.trim().toUpperCase(),date:$('flightDate').value});
+  const message=e=>{error.textContent=e.message||String(e)};
+  const save=async rows=>{await (await cache()).put(historyURL,new Response(JSON.stringify(rows)));imports=rows};
+  const stored=async url=>{const r=await (await cache()).match(url);return r?await r.json():[]};
+  const local=q=>selectFlights(q,[...lookup(q,imports),...online]);
+  function resetResults(){
+    request?.abort();request=null;route=null;matches=[];
+    $('customRecords').replaceChildren();$('flightList').replaceChildren();next.disabled=true;error.textContent='';
+    $('planHint').textContent='';$('flightPair').hidden=true;$('directInstead').hidden=true;
+    $('searchNow').textContent='Najít předchozí lety';
+    $('recordDate').max=today();
   }
-  function resetResults() {
-    matches=[]; $('flightList').replaceChildren(); next.disabled=true;error.textContent='';
-    $('planHint').textContent='Hledání v místním katalogu a vlastních záznamech funguje i offline.';
+  function selectMode(value){
+    mode=value;resetResults();
+    $('chooseRoute').hidden=mode!=='airports';$('flightField').hidden=mode!=='number';
+    $('flightNumber').required=mode==='number';
+    $('manualField').hidden=mode==='number';
+    $('manualNumber').value='';
+    $('customRecords').replaceChildren();
+    $('numMode').setAttribute('aria-pressed',String(mode==='number'));
+    $('airMode').setAttribute('aria-pressed',String(mode==='airports'));
+    $('zone').textContent=mode==='number'?'Čas v místě odletu':'Odlet · '+(airport(query().from)?.zone||'místní čas');
+    $('catalogue').hidden=mode==='airports';
+    $('addHistory').open=false;
   }
-  function updateRoute(preferred) {
-    resetResults();
-    const list=available(), value=number(), fixed=routes.find(r=>r.number===value);
-    const route=preferred||list.find(r=>r.number===value);
-    if(route) {
-      $('historyFrom').value=route.from;
-      $('historyTo').value=route.to;
-    }
-    $('chooseRoute').hidden=!!fixed;
-    $('flightPair').hidden=!fixed;
-    if(fixed) for(const key of ['from','to']) {
-      $(key+'Code').textContent=fixed[key];
-      $(key+'Label').textContent=airport(fixed[key]).name;
-    }
-    $('catalogue').replaceChildren(...list.map(r=>{
-      const b=button(r.number+' · '+r.from+' → '+r.to,()=>{
-        $('flightNumber').value=r.number; updateRoute(r); search();
+  function shortcuts(){
+    const links=[...examples,...imports,...online].filter((r,i,rows)=>r.number&&rows.findIndex(x=>sameRoute(x,r))===i).slice(0,8);
+    $('catalogue').replaceChildren(...links.map(r=>{
+      const b=button(r.number,()=>{
+        $('flightNumber').value=r.number;selectMode('number');shortcuts();
+        if(local({...query(),from:r.from,to:r.to}).length)present({...query(),from:r.from,to:r.to});
+        else search();
       });
-      b.setAttribute('aria-pressed',String(sameRoute(r,query())));
-      return b;
+      b.setAttribute('aria-pressed',String(number()===r.number));return b;
     }));
-    $('customRecords').replaceChildren(...imports.filter(r=>sameRoute(r,query())).map(r=>{
-      const b=button('Odebrat '+displayDate(r.date),async()=>{
+  }
+  function identify(q){
+    route=q;
+    for(const key of ['from','to']){
+      const a=airport(q[key]);
+      $('history'+(key==='from'?'From':'To')).value=a.id;
+      $(key+'Code').textContent=a.id;$(key+'Label').textContent=a.name;
+    }
+    $('zone').textContent='Odlet · '+airport(q.from).zone;
+    $('flightPair').hidden=false;
+    $('customRecords').replaceChildren(...imports.filter(r=>sameRoute(q,r)).map(r=>
+      button('Odebrat '+displayDate(r.date),async()=>{
         if(!confirm('Odebrat tento záznam z místní historie?'))return;
-        try{await save(imports.filter(x=>x!==r));updateRoute(query());search()}catch(e){message(e)}
-      });
-      return b;
-    }));
-    if(!fixed && value) $('planHint').textContent='Pro další čísla letů vyber letiště a přidej vlastní záznam.';
+        try{await save(imports.filter(x=>x!==r));present(q)}catch(e){message(e)}
+      })
+    ));
   }
-  function search(selection) {
+  function present(q,selection,status=''){
+    resetResults();identify(q);
+    matches=local(q);
+    const sameNumber=matches.some(r=>!r.remote||r.exact);
+    const hint=!matches.length?'Žádná použitelná stopa. Zkus jiné datum nebo přímou trasu.':
+      !sameNumber?(q.number?'Číslo nepotvrzeno. ':'')+'Zobrazuji lety mezi stejnými letišti.':
+      'Vyber předchozí lety pro odhad.';
+    $('planHint').textContent=[status,hint,matches.length===1?'Pouze jedna stopa.':''].filter(Boolean).join(' ');
+    $('directInstead').hidden=!!matches.length;
+    for(const row of matches){
+      const label=document.createElement('label'),box=document.createElement('input');
+      const date=document.createElement('b'),info=document.createElement('small');
+      box.type='checkbox';box.checked=!selection||selection.includes(row.date);
+      box.onchange=()=>{next.disabled=!chosen().length};
+      date.textContent=displayDate(row.date);
+      info.textContent=(row.custom?'Vlastní':row.observed||row.reg||'ADS-B')+' · '+distance(row.track)+(row.gaps?' · mezery':'');
+      label.className='flight-row';label.append(box,date,info);$('flightList').append(label);
+    }
+    next.disabled=!chosen().length;
+  }
+  async function search(){
+    if(request){resetResults();return}
     resetResults();
-    const q=query();
-    try {
-      if(!validId(q.number))throw Error('Zadej číslo letu, například FR1529.');
-      if(q.from===q.to)throw Error('Vyber dvě různá letiště.');
-      matches=lookup(q,imports);
-      if(!matches.length){
-        $('planHint').textContent='Pro '+q.number+' · '+q.from+' → '+q.to+' nemáme před tímto datem žádnou stopu. Změň datum nebo přidej záznam.';
-        return;
+    const q=query(),controller=new AbortController();request=controller;
+    $('searchNow').textContent='Zrušit hledání';
+    const known=[...examples,...online,...imports].find(r=>r.number===q.number);
+    try{
+      if(mode==='number'){
+        $('planHint').textContent='Hledám letiště podle čísla letu…';
+        const flight=known||await resolveNumber(q.number,airports,controller.signal);
+        if(request!==controller)return;
+        Object.assign(q,{from:flight.from,to:flight.to,call:flight.call});
       }
-      $('planHint').textContent=matches.length===1?'Pouze jedna stopa. Odchylky trasy nelze porovnat.':'Vyber lety pro odhad trasy.';
-      for(const row of matches) {
-        const label=document.createElement('label'), box=document.createElement('input');
-        const date=document.createElement('b'), info=document.createElement('small');
-        box.type='checkbox';box.checked=!selection||selection.includes(row.date);
-        box.onchange=()=>{next.disabled=!chosen().length};
-        date.textContent=displayDate(row.date);
-        info.textContent=(row.custom?'Vlastní':row.reg)+' · '+distance(row.track)+(row.gaps?' · mezery':'');
-        label.className='flight-row';label.append(box,date,info);$('flightList').append(label);
-      }
-      next.disabled=!chosen().length;
-    } catch(e){message(e)}
+      const a=airport(q.from),b=airport(q.to);
+      if(!a||!b||a===b)throw Error('Zadej dvě různá letiště pomocí třípísmenných kódů.');
+      identify(q);
+      $('planHint').textContent='Hledám v archivu za posledních 7 dní před odletem nebo dneškem…';
+      const rows=await searchArchive(q,a,b,controller.signal);
+      if(request!==controller)return;
+      online=[...rows,...online].filter((r,i,list)=>list.findIndex(x=>sameRoute(x,r)&&x.date===r.date&&x.exact===r.exact)===i).slice(0,100);
+      let status=rows.length?'Archiv ADS-B.':'Archiv nemá nové záznamy.';
+      try{await (await cache()).put(archiveURL,new Response(JSON.stringify(online)))}
+      catch{status+=' Uložení na zařízení se nezdařilo.'}
+      if(request!==controller)return;
+      shortcuts();present(q,undefined,status);
+    }catch(e){
+      if(request!==controller)return;
+      if(route)present(q,undefined,e.message+' Používám místní data.');
+      else{resetResults();message(e)}
+    }finally{
+      if(request===controller)request=null;
+      $('searchNow').textContent=request?'Zrušit hledání':'Najít předchozí lety';
+    }
   }
+  $('numMode').onclick=()=>{selectMode('number');shortcuts()};
+  $('airMode').onclick=()=>{
+    const typed=number();
+    selectMode('airports');$('manualNumber').value=typed;
+  };
   $('searchHistory').onsubmit=e=>{e.preventDefault();search()};
-  $('flightNumber').oninput=()=>updateRoute();
-  $('flightDate').oninput=resetResults;
-  $('historyFrom').onchange=$('historyTo').onchange=()=>updateRoute(query());
+  $('flightNumber').oninput=()=>{resetResults();shortcuts();$('zone').textContent='Čas v místě odletu'};
+  $('flightDate').oninput=()=>{
+    const known=route;
+    resetResults();
+    if(known&&$('flightDate').value)present({...known,date:$('flightDate').value},undefined,'Místní historie.');
+  };
+  $('reversePair').onclick=()=>{
+    const q=query();$('historyFrom').value=q.to;$('historyTo').value=q.from;selectMode('airports');
+  };
+  for(const id of ['historyFrom','historyTo']){
+    const el=$(id);
+    function options(){
+      $(id+'List').replaceChildren(...suggestions(airports,el.value).map(a=>new Option(a.name+' · '+a.country,a.id)));
+    }
+    el.onfocus=()=>{el.select();options()};
+    el.oninput=()=>{resetResults();options();$('zone').textContent='Odlet · '+(airport(query().from)?.zone||'místní čas')};
+  }
+  function parameters(){
+    if(!route||!$('takeoffTime').reportValidity())throw Error('Vyber trasu a čas odletu.');
+    const zone=airport(route.from).zone;
+    const time=$('takeoffTime').value;
+    return {...route,time,zone,startUTC:utcFromLocal(route.date,time,zone)};
+  }
+  $('directInstead').onclick=()=>{
+    try{
+      const q=parameters();track=directEstimate(q,airport(q.from),airport(q.to),globalThis.FlightGeo);
+      focus='all';show('estimate');
+    }catch(e){message(e)}
+  };
   $('historyFile').onchange=async e=>{
-    const f=e.target.files[0]; if(!f || busy)return;
-    const q=query(), date=$('recordDate').value;
+    const f=e.target.files[0];if(!f||busy)return;
+    const q=query(),date=$('recordDate').value;
+    if(mode==='airports')q.number=flightId($('manualNumber').value);
     e.target.value='';error.textContent='';busy=true;form.inert=true;next.disabled=true;
-    try {
+    try{
+      if(mode==='number'&&!route)throw Error('Nejdřív vyhledej let. Pro ruční přiřazení čísla k letištím otevři kartu Letiště.');
+      if(!$('flightDate').value)throw Error('Zadej datum plánovaného odletu.');
       const row=historyEntry(await importTrack(f),q,date,airports);
-      if(lookup(q,imports).some(r=>r.date===date) || imports.some(r=>sameRoute(r,q)&&r.date===date))
-        throw Error('Tento let už je pro vybraný den uložen.');
+      if(lookup(q,imports).some(r=>r.date===date)||imports.some(r=>sameRoute(r,q)&&r.date===date))throw Error('Tento let už je pro vybraný den uložen.');
       if(imports.length>=50)throw Error('V místní historii je 50 záznamů. Nejdřív některý odeber.');
       await save([row,...imports]);
-      updateRoute(q);search();$('addHistory').open=false;
+      $('flightNumber').value=q.number;selectMode('number');shortcuts();present(q);$('addHistory').open=false;
     }catch(e){message(e)}finally{busy=false;form.inert=false;next.disabled=!chosen().length}
   };
   function render() {
@@ -166,8 +239,11 @@ export function setupPlanner({airports, getTrack, historyURL, getSettings, makeP
       if(f.divergent.length){
         $('planNotice').textContent='Výrazně jiná trasa ('+f.divergent.map(displayDate).join(', ')+') rozšiřuje oblast ke stažení.';
       }
+      if(f.direct)$('planInfo').textContent='Přímá trasa mezi letišti bez historických dat.';
+      else if(f.byPair&&f.number)$('planInfo').textContent+=' Podle letišť, číslo letu nebylo ověřeno.';
       if(count>1)$('actions').append(button('Porovnat stopy',()=>show('compare')));
       $('actions').append(button('Mapa offline',()=>show('offline')));
+      $('actions').append(button('Simulace',()=>commit('simulate')));
     }
     if(view==='offline'){
       $('actions').append(button('Mapa a výkon',()=>{next.disabled=true;$('mapSettings').showModal()}),button('Jen použít odhad',()=>commit(false)));
@@ -177,7 +253,7 @@ export function setupPlanner({airports, getTrack, historyURL, getSettings, makeP
   }
   $('mapSettings').addEventListener('close',()=>{if(dialog.open&&screen==='offline')show('offline')});
   $('planBack').onclick=()=>show(screen==='estimate'?'form':'estimate');
-  dialog.addEventListener('close',()=>{generation++});
+  dialog.addEventListener('close',()=>{generation++;request?.abort();request=null});
   dialog.addEventListener('cancel',e=>{
     if(parent===window){e.preventDefault();if(screen==='form')dialog.close();else $('planBack').click()}
   });
@@ -191,25 +267,31 @@ export function setupPlanner({airports, getTrack, historyURL, getSettings, makeP
     if(screen!=='form')return commit(screen==='offline');
     try{
       focus='all';selected=-1;
-      const prior=getTrack()?.forecast;
-      track=estimate(query(),chosen(),prior&&sameRoute(prior,query())?prior.side:'both');
+      const prior=getTrack()?.forecast,q=parameters(),rows=chosen();
+      q.byPair=rows.every(r=>r.remote&&!r.exact);
+      track=estimate(q,rows,prior&&sameRoute(prior,q)?prior.side:'both');
+      if(!q.number||q.byPair)track.name=q.from+' → '+q.to;
       show('estimate');
     }catch(e){message(e)}
   };
+
   $('historyOpen').onclick=async()=>{
     if(busy)return;
     const old=getTrack()?.forecast;
-    $('flightNumber').value=old?.number||routes[0].number;
+    const pair=old||currentPair();
+    $('flightNumber').value=old?.number||'FR1529';
     $('flightDate').value=old?.date||(today()<='2026-12-26'?'2026-12-26':today());
-    $('historyFrom').value=old?.from||'BTS';$('historyTo').value=old?.to||'MLA';
-    $('recordDate').max=today();$('recordDate').value='';$('addHistory').open=false;
-    resetResults();show('form');dialog.showModal();form.scrollTop=0;form.inert=true;
-    const request=++generation;
-    try {
-      const response=await (await customCache()).match(historyURL);
-      const rows=response?await response.json():[];
-      if(request!==generation)return;
-      imports=rows;updateRoute(old);search(old?.dates);
-    } catch(e){updateRoute(old);search();message('Místní historii se nepodařilo přečíst. '+e.message)}finally{form.inert=false}
+    $('takeoffTime').value=old?.time||'18:10';
+    $('historyFrom').value=pair.from;$('historyTo').value=pair.to;
+    $('recordDate').value='';$('addHistory').open=false;
+    selectMode(old&&!old.number?'airports':'number');show('form');dialog.showModal();form.scrollTop=0;form.inert=true;
+    const id=++generation;
+    try{
+      [imports,online]=await Promise.all([stored(historyURL),stored(archiveURL)]);
+      if(id!==generation)return;
+      shortcuts();
+      const q=old?{number:old.number,from:old.from,to:old.to,date:old.date,call:old.call}:{...examples[0],date:$('flightDate').value};
+      present(q,old?.direct?undefined:old?.dates,'Místní historie.');
+    }catch(e){shortcuts();message(e)}finally{form.inert=false}
   };
 }

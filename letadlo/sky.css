@@ -1,0 +1,109 @@
+#planner .tabs{grid-template-columns:1fr 1fr;margin:0 0 14px}
+#planner .flight-clock{margin:10px 0;grid-template-columns:1.04fr 1fr}
+#planner #zone{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#planner #chooseRoute{display:grid;grid-template-columns:1fr 44px 1fr;align-items:end;gap:7px}
+#planner #chooseRoute label{min-width:0}
+#planner #chooseRoute input{text-transform:uppercase}
+#planner #catalogue{max-height:82px;overflow:auto}
+#planner #searchNow{margin-top:5px}
+#planner .trip{padding:10px 6px;margin:9px 0}
+#planner .trip small{font-size:13px;margin:0;overflow-wrap:anywhere}
+#planner .trip b{font-size:28px}
+#planner .actions button{min-width:0}
+#planner .flight-row{min-height:44px}
+#planner .after button{font-size:12px}
+#planner .meta{line-height:1.5}
+#planner .records{gap:4px}
+#planner #planHint{font-size:12px}
+#planner .flight-row b{white-space:nowrap}
+#planner .flight-row small{overflow-wrap:anywhere}
+#planner .tabs button{font-size:14px}
+#planner #directInstead{width:100%;border-color:#6da4b1}
+#planner .pair.flight-clock{gap:7px}
+#planner .flight-clock input{padding:9px 8px;font-size:15px}
+#planner #flightField input{letter-spacing:.8px}
+.top #skyOpen{color:#966022;background:#fff2d6;width:40px;padding:4px;border-radius:12px}
+#skyBadge{position:absolute;left:14px;top:56px;z-index:3;min-height:34px;background:#061b32db;color:#ffdd9e;border:1px solid #ffdfa84a;font-size:12px;padding:6px 12px;border-radius:20px;backdrop-filter:blur(8px)}
+#sunPanel{color-scheme:dark;background:#0b192d;color:#eef6ff;width:min(470px,96vw);padding:20px}
+#sunPanel button,#sunPanel input,#sunPanel select{background:#152a42;border:1px solid #36516d;color:#e7f3ff;border-radius:10px;padding:10px 8px;min-height:43px;min-width:0}
+#sunPanel button:hover{border-color:#1de4d1}
+#sunPanel button[aria-pressed=true],#sunPanel #skyDone{background:#20eed1!important;color:#081d2b!important;font-weight:700}
+#sunPanel header button{border:0;background:transparent;width:42px}
+#skyReadout{color:#ffd694;font-size:17px;font-weight:600;margin:12px 0 16px}
+#sunPanel .sunChoices{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+#sunPanel .sunChoices button:first-child{grid-column:1/-1}
+#sunPanel .sunChoices button{font-size:13px}
+#sunPanel p,#sunPanel label,#sunPanel small{color:#b4cde0}
+#sunPanel #sunInputs{display:grid;grid-template-columns:1.22fr 1fr;gap:10px}
+#sunPanel #sunInputs label{min-width:0}
+#sunPanel input{margin:6px 0 10px;width:100%;display:block;font:inherit}
+#sunPanel .dimControl{display:flex;justify-content:space-between;align-items:center;margin-top:18px;gap:12px}
+#sunPanel #skyValidation{color:#ffd186}
+#sunPanel #aimSun,#sunPanel #skyDone{width:100%;margin-top:8px}
+#sunPanel::backdrop{background:#031328b3}
+#skyFlight{color:#8f5710}
+body.night{background:#081528;color:#ebf4ff;color-scheme:dark;--teal:#16d9c1;min-height:100dvh}
+html:has(body.night){background:#081528}
+body.night :is(.top,.toolbar,#timeline,.offline-card,.file-button,dialog:not(#planner,#sunPanel),#placeCard,button,input:not([type=range],[type=checkbox]),select){background-color:#11243a;border-color:#2b4662;color:#edf6ff}
+body.night .top{background:#051122}
+body.night .telemetry{background:#0b1c32}
+body.night .top button,body.night #credits button{background:transparent}
+body.night .top #skyOpen,body.night #skyFlight{background:#1e3851;color:#ffdb8d}
+body.night :is(.primary,.selected){color:#062333!important}
+body.night .intro>p,body.night .offline-card small,body.night #credits{color:#afc7d9}
+body.night #historyOpen{border-color:#29bdb2;background:#0e293c}
+body.night #historyOpen b,body.night a{color:#43eed8}
+body.night .poi{background:#0b1c33db;border:1px solid #ffffff38}
+body.night #reset{color:#b6cada;background:#0b203aea}
+body.night #flight .stage-top span,body.night #flight #detailHUD{background:#04152ac9}
+#flight .stage-top{right:12px;left:12px;flex-wrap:wrap}
+#flight #detailHUD{position:absolute;right:0;top:41px;max-width:54%}
+#flight #detailHUD:empty{display:none}
+#flight #coverage:empty{display:none}
+#flight .stage-top span:empty{display:none}
+#flight .stage-top #positionState{overflow-wrap:anywhere}
+#flight #skyBadge{top:54px}
+body.immersive #flight #skyBadge{top:calc(107px + env(safe-area-inset-top,0px));left:68px}
+body.immersive #flight #immersiveWarning:not(:empty)~#skyBadge{display:none}
+body.immersive #flight:has(#immersiveWarning:not(:empty)) #skyBadge{display:none}
+body.immersive #flight .telemetry{background:#081a30d9;backdrop-filter:blur(9px)}
+body.immersive #flight #timeline{background:#061a30dc;border-color:#d4ffff4d;color:#fff}
+body.immersive #flight #progress{accent-color:#1aead4}
+#flight #reset{min-height:34px}
+@media(max-width:600px){
+  .top{gap:5px;padding:6px 10px}
+  .top #mode{max-width:94px;text-align:right;font-size:9px}
+  .top strong{font-size:13px}
+  .top button{padding:7px 10px}
+  .top #back{width:32px}
+  .toolbar{gap:6px}
+  #flight #detailHUD{font-size:9px;max-width:48%}
+  #flight .stage-top span{font-size:10px}
+  #flight #skyBadge{font-size:11px}
+  .toolbar button{font-size:11px;padding:6px 8px}
+}
+@media(max-width:370px){
+ #planner .flight-clock{grid-template-columns:1fr 1fr}
+ #planner .flight-clock input{font-size:13px}
+ #planner .flight-row{padding:8px;gap:6px}
+ #planner .flight-row b{font-size:13px}
+ #planner .after button{font-size:11px}
+ #sunPanel{padding:14px}
+}
+@media(orientation:landscape) and (max-height:540px){
+ #flight .stage-top{left:142px}
+ #flight #skyBadge{left:144px;top:48px}
+ #flight .toolbar{overflow-x:auto;flex-wrap:nowrap}
+ #flight .toolbar button{white-space:nowrap}
+ body.immersive #flight #skyBadge{left:82px;top:calc(104px + env(safe-area-inset-top,0px))}
+}
+
+#sunPanel #showPlaces{width:21px;height:21px;min-height:0;margin:0;accent-color:#14d9c2}
+.poi{max-width:139px}
+.poi span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sunPanel select{max-width:50%}
+@media (max-height:620px){
+ #sunPanel{padding:10px 16px}
+ #sunPanel #skyReadout,#sunPanel #sunExplain,#sunPanel .dimControl{margin:6px 0}
+ #sunPanel #sunExplain{font-size:13px}
+}
