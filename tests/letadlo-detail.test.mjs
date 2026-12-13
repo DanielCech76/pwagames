@@ -33,3 +33,5 @@ renderer.dispose();
 console.log('PASS terrain coverage masks and injection into actual Three.js Lambert shaders');
 
 for(const f of [0,.1,.4,.8,1]){const t=fractionAtDistance(track,f);assert.ok(Math.abs(at(track,t).distance-track.distance*f)<1e-5,'route slider follows distance for timed traces')}
+
+await import('./letadlo-history.test.mjs');

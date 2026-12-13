@@ -1,0 +1,152 @@
+{
+  "format": 1,
+  "id": "letadlo",
+  "version": "1.5.0",
+  "apiVersion": 1,
+  "minCoreVersion": "2.1.1",
+  "maxCoreMajor": 2,
+  "dataSchema": 1,
+  "name": "Letadlo",
+  "description": "Výběr letu podle čísla, odhad z historických tras, porovnání stop, simulace a offline mapa pro zvolenou stranu letadla.",
+  "icon": "✈",
+  "theme": "blue",
+  "permissions": [
+    "Poloha až po spuštění živého letu",
+    "Místní nastavení",
+    "Stažení detailní mapy a reliéfu na pokyn"
+  ],
+  "fullscreen": false,
+  "entry": "index.html",
+  "files": [
+    {
+      "path": "app.js",
+      "size": 41800,
+      "sha256": "c849b01c87f8b52eb32a8a9904f1996dce128daf13d4638fef9ac86fc72401ce"
+    },
+    {
+      "path": "bridge.js",
+      "size": 1994,
+      "sha256": "274714f9194d58b1c8f24f5d0357981e316ba77242bf47ad9063fd8163aae433"
+    },
+    {
+      "path": "data-worker.js",
+      "size": 6917,
+      "sha256": "4384f6a4557e1d9ee152614070bb8609bdefd0fdd3cf3d24fdea648975f40dd3"
+    },
+    {
+      "path": "detail-geo.js",
+      "size": 4806,
+      "sha256": "e987792b360dea7989d6d0d2fc4dc3ba78b117f087724aa7b92c1fe8e9b7b17f"
+    },
+    {
+      "path": "detail-renderer.js",
+      "size": 10647,
+      "sha256": "d5fde60c4bad88b9c4c30a4a94c14dcf1b52c7c7fc73b0c72760463f1bb151e5"
+    },
+    {
+      "path": "engine.js",
+      "size": 2889,
+      "sha256": "9fa0984c525c1e453be62c323fefb9e84cf880acc64d03cfdb5ee826444fd951"
+    },
+    {
+      "path": "history-data.js",
+      "size": 94041,
+      "sha256": "db213ac55250ead5699e18f854ebd0a7551bd7762f25ce7589d3ee2c6297dd8e"
+    },
+    {
+      "path": "history.js",
+      "size": 6054,
+      "sha256": "17f93bac6d36ad755c9df4b5da161915e6cebee93168e1081623a1129c013e78"
+    },
+    {
+      "path": "index.html",
+      "size": 17837,
+      "sha256": "4cbfa69cde4e229eaed2d96913ce28bf4c6779f7f67881c96fb6fdd22184d9be"
+    },
+    {
+      "path": "offline.js",
+      "size": 3013,
+      "sha256": "65efe11552d8296641e7ea45f935495422d969875edc5935df2a0d8bd8190cc6"
+    },
+    {
+      "path": "planner.css",
+      "size": 7769,
+      "sha256": "9377022b2062cbdf7cf4c5da0859176302b9f18600b94a9ecdcd30a46e341f0a"
+    },
+    {
+      "path": "planner.js",
+      "size": 11277,
+      "sha256": "f014f891d470c3e4fe2a2127296606221c61e8da6b52bf65c13dafffd0101160"
+    },
+    {
+      "path": "planning-land.js",
+      "size": 101909,
+      "sha256": "14896790e20b188c73981dae6e6b08e2c8d1ca07f3cfbb5ada30c8087d28bec6"
+    },
+    {
+      "path": "planning-map.js",
+      "size": 5464,
+      "sha256": "7c148808db0d076cefe453c44c523ab5fb056063cfea159da55b8e41cfebf22a"
+    },
+    {
+      "path": "style.css",
+      "size": 12836,
+      "sha256": "bf9a30e2cc46856ac1b073139b4ff9f649af2dd866371a7f22162292ad0c21bd"
+    },
+    {
+      "path": "tile-paint.js",
+      "size": 3100,
+      "sha256": "6001a4ff4b70374e12e175bb2f2bfc68b0d07ef07fe6045aa05092ddcfb769ed"
+    },
+    {
+      "path": "tracks.js",
+      "size": 6004,
+      "sha256": "2afe80f3fcfb64e52acfa929afcffafa220cd666dc8d1c2d9d6e614ce2badeff"
+    },
+    {
+      "path": "vendor/LICENSE-bootstrap-icons.txt",
+      "size": 1093,
+      "sha256": "0fb3e11bd57e896c5a512afd64864d28a37de45d19835016c87ca1ad19ead969"
+    },
+    {
+      "path": "vendor/LICENSE-fflate.txt",
+      "size": 1069,
+      "sha256": "0a1df3a083d0c010560aa342e87959c8c1070e6fd54545741f083f22d0c8b551"
+    },
+    {
+      "path": "vendor/LICENSE-pbf.txt",
+      "size": 1467,
+      "sha256": "fdf1d5279107d760c7df8c6edab1faab2b72ba17528273a8b417b08f1e12ebbe"
+    },
+    {
+      "path": "vendor/LICENSE-pmtiles.txt",
+      "size": 1713,
+      "sha256": "0371c38f338835f7fc13ed71176f3d92144e22c8b736a31cced57adbbeb647b3"
+    },
+    {
+      "path": "vendor/LICENSE-point-geometry.txt",
+      "size": 725,
+      "sha256": "0c0ede0036a425ff8b2d49341ea9aa8eccbeeae1ac4eb59874c9dd8bcf5186d3"
+    },
+    {
+      "path": "vendor/LICENSE-three.txt",
+      "size": 1081,
+      "sha256": "4c40a1ef62450b857c3b2aaf294936304cd552d965fbcd9d32d4c5bcf4ba4454"
+    },
+    {
+      "path": "vendor/LICENSE-vector-tile.txt",
+      "size": 1500,
+      "sha256": "5b09a507df6f21d6c2112c46dcaf2927b9dbd8b580a08b542d8ec2f9191d783d"
+    },
+    {
+      "path": "vendor/maps.js",
+      "size": 28968,
+      "sha256": "45e44cd380d7248f5722cfdcd33a1d5635bb5d6d8827840b5154dff82b686f7c"
+    },
+    {
+      "path": "vendor/three.module.js",
+      "size": 691648,
+      "sha256": "08fd7545d13d2c7fb65ab691530a802dafefd638596501854f267d0fb13c39e7"
+    }
+  ]
+}

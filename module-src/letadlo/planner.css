@@ -1,0 +1,105 @@
+/* Flight planning stays independent of the existing in-flight HUD. */
+#historyOpen{display:flex;width:100%;align-items:center;gap:14px;text-align:left;background:#0b2137;color:#f4fbff;border-color:#1b4058;padding:15px 16px;margin:18px 0 16px}
+#historyOpen:hover{background:#12354c}
+#historyOpen svg{width:26px;flex-shrink:0;color:#20f1d0}
+#historyOpen b{font-size:16px;display:block}
+#historyOpen small{display:block;color:#bed3e4;font-size:12px;margin-top:3px}
+#historyOpen:after{content:'›';font-size:24px;color:#22ebcf;margin-left:auto}
+#home .intro:has(.route-fields[hidden]) #historyOpen{margin-bottom:20px}
+#home .file-button{max-width:100%;flex-wrap:wrap;gap:6px}
+#home .track-import small{overflow-wrap:anywhere}
+#home .intro,#home .preview{min-width:0}
+#home .preview-caption{max-width:calc(100% - 32px);pointer-events:none}
+#home .preview.planned .preview-caption{top:12px;bottom:auto;left:12px;background:#06182dc4;color:#ddf6f7;font-size:10px;letter-spacing:1px;padding:6px 10px}
+#home .preview.planned{min-height:370px;background:#081b30}
+#planner{color-scheme:dark;--aqua:#20eed1;--quiet:#aac2d6;width:min(100%,560px);height:min(900px,96dvh);max-height:100dvh;max-width:100%;background:#081528;color:#f5f9ff;padding:0;overscroll-behavior:contain}
+#planner[open]{display:flex;flex-direction:column}
+body:has(#planner[open]){overflow:hidden}
+#planner::backdrop{background:#020c1db8}
+#planner header{flex:none;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;gap:8px;background:#061122;border-bottom:1px solid #21354a}
+#planner header h2{flex:1;font-size:20px;letter-spacing:-.6px}
+#planner header button{font-size:23px;background:transparent;border:0;width:42px;padding:0}
+#planner #planBack:disabled{visibility:hidden}
+#planner button,#planner input:not([type=checkbox]),#planner select,#planner .add-file{background:#15263d;color:white;border:1px solid #39526d;border-radius:10px;min-height:44px;font:inherit;padding:10px 12px;min-width:0}
+#planner button{font-weight:600;cursor:pointer}
+#planner button:not(:disabled):hover{background:#234260}
+#planner button:disabled{cursor:default;opacity:.5}
+#planner .next{width:100%;background:var(--aqua)!important;color:#061a2b;border-color:transparent;font-size:16px;min-height:48px;font-weight:750}
+#planner .outline{width:100%;border-color:var(--aqua);color:var(--aqua);background:transparent}
+#planner .plan-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 20px}
+#planner .pair{display:grid;grid-template-columns:1fr 1.22fr;gap:12px;align-items:end}
+#planner input:not([type=checkbox]),#planner select{display:block;width:100%;margin-top:5px;font-weight:600;font-size:16px;min-height:46px}
+#planner label,#planner small,#planner p{color:var(--quiet);font-size:13px;line-height:1.45}
+#planner .pair>*{min-width:0}
+#planner input[type=checkbox]{width:21px;height:21px;accent-color:var(--aqua);margin:0;flex-shrink:0}
+#planner #flightNumber{text-transform:uppercase}
+#planner .trip{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;text-align:center;padding:15px 10px;border:1px solid #31516c;border-radius:14px;margin:14px 0;gap:6px;background:linear-gradient(125deg,#152a42,#0e2035)}
+#planner .trip b{font-size:clamp(28px,9vw,42px);line-height:1.15;display:block;letter-spacing:1px}
+#planner .trip span{font-size:32px;color:var(--aqua)}
+#planner .trip small{font-size:14px;display:block;color:#e3effb;margin-top:3px}
+#planner #catalogue{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#planner #catalogue button{font-size:12px;padding:7px 10px;min-height:36px;border-radius:8px}
+#planner [aria-pressed=true]:not(.legend-row){color:var(--aqua);border-color:#16c5b7;background:#063138}
+#planner #chooseRoute{margin:12px 0}
+#planner #chooseRoute select{font-size:13px;padding:8px}
+#planner #planHint{margin:12px 0}
+#planner .records{display:grid;gap:6px;margin:10px 0}
+#planner .flight-row{display:flex;align-items:center;gap:12px;background:#14253b;border-radius:9px;padding:10px 12px;min-height:48px;cursor:pointer}
+#planner .flight-row b{font-size:15px;color:white}
+#planner .flight-row small{margin-left:auto;text-align:right;font-size:12px}
+#planner .flight-row button{min-height:32px;padding:4px 8px}
+#planner details{margin:12px 0 0}
+#planner summary{cursor:pointer;color:#abf0ee;padding:10px 0}
+#planner .add-file{position:relative;display:grid;align-content:center;text-align:center;overflow:hidden;font-size:14px;cursor:pointer}
+#planner #historyFile{position:absolute;inset:0;opacity:0;cursor:pointer}
+#planner .add-file:focus-within{outline:2px solid var(--aqua)}
+#planner footer{padding:12px 20px calc(14px + env(safe-area-inset-bottom));border-top:1px solid #263951;flex:none;background:#0b192c}
+#planner .summary{padding:10px 16px;font-size:13px;font-weight:650;color:#d9e8f5;display:flex;justify-content:space-between;gap:6px}
+#planner .map-wrap{flex:1;min-height:210px;position:relative;overflow:hidden}
+#planner canvas{position:absolute;width:100%;height:100%;inset:0}
+#planner .map-tools{position:absolute;top:10px;left:10px;display:flex;gap:5px}
+#planner .map-tools button{min-height:36px;background:#061528ed;padding:6px 12px;font-size:12px}
+#planner .map-tools button[aria-pressed=true]{color:var(--aqua);border-color:var(--aqua)}
+#planner .toolbar-plan{padding:10px 16px 0}
+#planner #planLegends{display:flex;gap:6px;flex-wrap:wrap}
+#planner .legend-row{display:flex;align-items:center;gap:6px;font-size:13px;min-height:36px;padding:8px 10px}
+#planner .legend-row i,#planner .key i{display:inline-block;width:17px;height:4px;border-radius:3px}
+#planner .legend-row[aria-pressed=true]{border-color:white}
+#planner .key{display:flex;justify-content:space-between;gap:6px;font-size:12px;color:#dfebf7;padding:12px 0 3px}
+#planner .key i{height:9px;margin-right:5px}
+#planner .choice{display:grid;gap:4px;grid-template-columns:repeat(3,1fr)}
+#planner .choice button{padding:8px;font-size:13px}
+#planner .choice button[aria-pressed=true]{background:var(--aqua);color:#082238}
+#planner .after{display:flex;gap:8px}
+#planner .after>*{flex:1;font-size:13px;padding:9px 5px}
+#planner .toolbar-plan p{margin:5px 0 10px}
+#planner #planError{color:#ffd290;margin:0 0 9px}
+#planner #planError:empty,#planner .after:empty{display:none}
+#planner footer .after:not(:empty){margin-bottom:8px}
+#planner #planNotice{margin:0 0 8px}
+#planner #planNotice:empty{display:none}
+#planner .meta{font-size:11px;opacity:.85}
+@media(max-width:600px),(max-height:620px){
+  #planner{height:100dvh;width:100vw;border-radius:0}
+  #planner .plan-body{padding:14px 16px}
+  #planner footer{padding:10px 16px calc(12px + env(safe-area-inset-bottom))}
+  #home .intro>.primary,#home #live{margin:0 0 8px;width:100%}
+}
+@media(max-width:355px){#planner .pair{grid-template-columns:1fr}#planner .trip{margin:10px 0}}
+@media(max-height:570px) and (min-width:600px){
+  #planner[open]:has(#planView:not([hidden])){display:grid;grid-template-columns:1fr minmax(310px,43%);grid-template-rows:auto auto 1fr auto}
+  #planner header{grid-column:1/-1;padding:3px 12px}
+  #planner .map-wrap{grid-column:1;grid-row:2/-1;min-height:250px}
+  #planner .summary,#planner .toolbar-plan,#planner footer{grid-column:2}
+  #planner .toolbar-plan{padding:3px 12px 0}
+}
+
+#reset{color:#19394c;text-shadow:none}
+#planner #planNotice:not(:empty){border-left:3px solid #ffc652;padding:4px 10px;color:#ffe1a0}
+#planner .pair input[type=date]{-webkit-appearance:none;appearance:none}
+#planner .pair input[type=date]::-webkit-date-and-time-value{text-align:left}
+#planner .map-wrap{min-height:240px}
+@media(min-width:356px) and (max-width:600px){
+  #planner .legend-row{flex:1;padding:6px 5px;justify-content:center;gap:4px;font-size:12px;white-space:nowrap}
+  #planner .legend-row i{width:12px}
+}

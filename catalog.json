@@ -115,13 +115,13 @@
     },
     {
       "id": "letadlo",
-      "version": "1.4.1",
+      "version": "1.5.0",
       "apiVersion": 1,
       "minCoreVersion": "2.1.1",
       "maxCoreMajor": 2,
       "dataSchema": 1,
       "name": "Letadlo",
-      "description": "Detailní offline krajina: obce, lesy, voda, půdorysy budov, vrstevnice, nastavitelný dosah a import skutečných letů.",
+      "description": "Výběr letu podle čísla, odhad z historických tras, porovnání stop, simulace a offline mapa pro zvolenou stranu letadla.",
       "icon": "✈",
       "theme": "blue",
       "permissions": [
@@ -130,9 +130,9 @@
         "Stažení detailní mapy a reliéfu na pokyn"
       ],
       "fullscreen": false,
-      "manifest": "modules/letadlo/1.4.1/manifest.json",
-      "manifestSha256": "f7c42ddd92eb8bdeeb4d91a9f18579ba7f5ca18bcc19ca49914503d14e0af065",
-      "size": 828584
+      "manifest": "modules/letadlo/1.5.0/manifest.json",
+      "manifestSha256": "1f079f30eb2be4bb137f25a792f14d70de712325ea152b3468563997f8f3086e",
+      "size": 1067621
     },
     {
       "id": "phone-lab",
